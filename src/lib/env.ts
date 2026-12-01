@@ -12,7 +12,8 @@ export interface AppConfig {
     model: string;
     baseUrl: string;
     drafting: boolean; // LLM_DRAFTING=off means templates only
-    classifyTimeoutMs: number;
+    classifyTimeoutMs: number; // overall budget for one classification, all attempts included
+    hedgeAfterMs: number; // start a second identical request if the first has not answered by then
     draftTimeoutMs: number;
     draftBudgetMs: number; // total time all drafts of one operation may take before templates are used
   };
@@ -77,6 +78,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
       baseUrl: (clean(env.OPENROUTER_BASE_URL) ?? "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
       drafting: clean(env.LLM_DRAFTING)?.toLowerCase() !== "off",
       classifyTimeoutMs: 15_000,
+      hedgeAfterMs: Number(clean(env.LLM_HEDGE_MS)) > 0 ? Number(clean(env.LLM_HEDGE_MS)) : 5_000,
       draftTimeoutMs: 8_000,
       draftBudgetMs: Number(clean(env.LLM_DRAFT_BUDGET_MS)) > 0 ? Number(clean(env.LLM_DRAFT_BUDGET_MS)) : 7_000,
     },

@@ -23,7 +23,7 @@ const COLUMNS: { title: string; color: string; statuses: string[] }[] = [
 
 function CreatorCard({ inv, color, currency, index, pending }: { inv: Invitation; color: string; currency: string; index: number; pending: boolean }) {
   return (
-    <div className="cr" style={{ ["--c" as string]: color, animationDelay: `${index * 50}ms` }}>
+    <div className="cr" id={`card-${inv.invite_id}`} style={{ ["--c" as string]: color, animationDelay: `${index * 50}ms` }}>
       <div className="id">{inv.invite_id}</div>
       <div className="name">{inv.creator.name ?? "(no name)"}</div>
       <div className="mail">{inv.creator.email}</div>

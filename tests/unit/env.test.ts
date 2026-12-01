@@ -27,6 +27,10 @@ describe("loadConfig", () => {
     expect(loadConfig({}).email.pollThrottleMs).toBe(8000);
     expect(loadConfig({ INBOUND_POLL_THROTTLE_MS: "0" }).email.pollThrottleMs).toBe(0);
   });
+  it("the classifier has an overall deadline and a hedge delay", () => {
+    expect(loadConfig({}).llm).toMatchObject({ classifyTimeoutMs: 15000, hedgeAfterMs: 5000 });
+    expect(loadConfig({ LLM_HEDGE_MS: "2500" }).llm.hedgeAfterMs).toBe(2500);
+  });
   it("AI drafting has a total time budget", () => {
     expect(loadConfig({}).llm.draftBudgetMs).toBe(7000);
     expect(loadConfig({ LLM_DRAFT_BUDGET_MS: "1500" }).llm.draftBudgetMs).toBe(1500);

@@ -4,7 +4,7 @@ import { chooseParagraph } from "@/core/draft-guard";
 import { DEFAULT_BRAND, type EmailFacts } from "@/core/templates";
 import { loadConfig } from "@/lib/env";
 import { LlmError } from "@/ports/llm";
-import { OpenRouterLLM, extractJson, wrapReply } from "@/ports/openrouter";
+import { OpenRouterLLM, extractJson, hedged, wrapReply } from "@/ports/openrouter";
 import { FakeLLM, parseFeeFromText, ruleClassify } from "@/ports/fake-llm";
 
 const GOOD = { decision: "propose_fee", fee_amount: 12000, asks_exclusivity: false, asks_ad_reuse: false, other_ask: null, opt_out: false, is_auto_reply: false, reasoning_short: "wants 12000" };
@@ -14,7 +14,7 @@ const reply = (content: string | null, init: ResponseInit = { status: 200 }) =>
 type Script = (Response | Error | ((init: RequestInit) => Promise<Response>))[];
 function make(script: Script, over: Record<string, string> = {}) {
   const calls: { url: string; body: any }[] = [];
-  const cfg = { ...loadConfig({ OPENROUTER_API_KEY: "sk-test", ...over }).llm, classifyTimeoutMs: 60, draftTimeoutMs: 60 };
+  const cfg = { ...loadConfig({ OPENROUTER_API_KEY: "sk-test", ...over }).llm, classifyTimeoutMs: 5000, draftTimeoutMs: 60 };
   const llm = new OpenRouterLLM(cfg, async (url, init) => {
     calls.push({ url, body: JSON.parse(String(init.body)) });
     const next = script.shift();
@@ -89,7 +89,8 @@ describe("classify", () => {
   it("a timeout becomes LlmError(timeout)", async () => {
     const hang = (init: RequestInit) =>
       new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
-    const { llm } = make([hang]);
+    const { llm } = make([hang, hang], { LLM_HEDGE_MS: "9000" });
+    (llm as unknown as { cfg: { classifyTimeoutMs: number } }).cfg.classifyTimeoutMs = 60;
     await expect(llm.classify({ reply: "x", offered_fee: 1 })).rejects.toMatchObject({ kind: "timeout" });
   });
 
@@ -152,6 +153,49 @@ describe("classify", () => {
     expect(extractJson('{"a":1}')).toEqual({ a: 1 });
     expect(() => extractJson("no json")).toThrow();
     expect(() => extractJson("{broken")).toThrow();
+  });
+});
+
+describe("tail latency: hedging and the overall deadline", () => {
+  const hang = (init: RequestInit) =>
+    new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+
+  it("a stalled first request is rescued by a second one started after the hedge delay", async () => {
+    const { llm, calls } = make([hang, reply(JSON.stringify(GOOD))], { LLM_HEDGE_MS: "40" });
+    (llm as unknown as { cfg: { classifyTimeoutMs: number } }).cfg.classifyTimeoutMs = 2000;
+    const t0 = Date.now();
+    const out = await llm.classify({ reply: "x", offered_fee: 1 });
+    expect(out.decision).toBe("propose_fee");
+    expect(calls).toHaveLength(2);
+    expect(Date.now() - t0).toBeLessThan(1500); // far less than the stall
+  });
+
+  it("no hedge is sent when the first answer is quick", async () => {
+    const { llm, calls } = make([reply(JSON.stringify(GOOD))], { LLM_HEDGE_MS: "500" });
+    await llm.classify({ reply: "x", offered_fee: 1 });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("a fast failure (bad key) is returned at once, without waiting for or starting a hedge", async () => {
+    const { llm, calls } = make([new Response("no", { status: 401 })], { LLM_HEDGE_MS: "200" });
+    const t0 = Date.now();
+    await expect(llm.classify({ reply: "x", offered_fee: 1 })).rejects.toMatchObject({ kind: "http", status: 401 });
+    expect(Date.now() - t0).toBeLessThan(150);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("when everything stalls, the whole classification still ends inside its overall deadline", async () => {
+    const { llm } = make([hang, hang, hang, hang], { LLM_HEDGE_MS: "50" });
+    (llm as unknown as { cfg: { classifyTimeoutMs: number } }).cfg.classifyTimeoutMs = 400;
+    const t0 = Date.now();
+    await expect(llm.classify({ reply: "x", offered_fee: 1 })).rejects.toMatchObject({ kind: "timeout" });
+    expect(Date.now() - t0).toBeLessThan(900);
+  });
+
+  it("hedged() itself: first success wins, errors only surface when every attempt failed", async () => {
+    let n = 0;
+    await expect(hedged(async () => { n++; if (n === 1) await new Promise((r) => setTimeout(r, 80)); return n; }, 20)).resolves.toBe(2);
+    await expect(hedged(async () => { throw new Error("boom"); }, 20)).rejects.toThrow("boom");
   });
 });
 

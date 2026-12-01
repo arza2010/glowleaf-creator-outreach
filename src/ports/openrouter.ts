@@ -51,6 +51,42 @@ function strictSchema(json: unknown): unknown {
   return walk(json);
 }
 
+/**
+ * Run a request; if it has not finished after `afterMs`, start a second identical one and take whichever succeeds first.
+ * Cuts the tail latency of a provider that now and then stalls. A fast failure (bad key, bad request) is returned at once.
+ */
+export function hedged<T>(run: () => Promise<T>, afterMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let pending = 1;
+    let done = false;
+    let firstError: unknown;
+    const start = () =>
+      run().then(
+        (v) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve(v);
+        },
+        (e) => {
+          firstError ??= e;
+          if (--pending === 0 && !done) {
+            done = true;
+            clearTimeout(timer);
+            reject(firstError);
+          }
+        },
+      );
+    const timer = setTimeout(() => {
+      if (!done) {
+        pending++;
+        void start();
+      }
+    }, afterMs);
+    void start();
+  });
+}
+
 export class OpenRouterLLM implements LLMPort {
   readonly mode = "openrouter" as const;
   /** 0 = strict JSON schema + low reasoning effort, 1 = plain JSON mode, 2 = no extras. Steps down if the provider answers 400/422. */
@@ -66,6 +102,11 @@ export class OpenRouterLLM implements LLMPort {
   }
 
   async classify(input: ClassifyInput): Promise<Classification> {
+    const deadline = Date.now() + this.cfg.classifyTimeoutMs; // one overall budget for every attempt, repair and hedge together
+    return hedged(() => this.classifyAttempt(input, deadline), this.cfg.hedgeAfterMs);
+  }
+
+  private async classifyAttempt(input: ClassifyInput, deadline: number): Promise<Classification> {
     const system = loadPrompt("classify-reply.system.md");
     const schema = strictSchema(JSON.parse(loadPrompt("classification.schema.json")));
     const messages: Msg[] = [
@@ -74,7 +115,7 @@ export class OpenRouterLLM implements LLMPort {
     ];
     let lastProblem = "";
     for (let attempt = 0; attempt < 2; attempt++) {
-      const content = await this.chat(messages, { temperature: 0, maxTokens: 2000, timeoutMs: this.cfg.classifyTimeoutMs, schema });
+      const content = await this.chat(messages, { temperature: 0, maxTokens: 2000, timeoutMs: this.cfg.classifyTimeoutMs, schema, deadline });
       try {
         const parsed = parseClassification(extractJson(content));
         if (parsed.ok) return parsed.value;
@@ -105,7 +146,7 @@ export class OpenRouterLLM implements LLMPort {
   }
 
   /** One chat completion. Returns the message text. Throws LlmError. */
-  private async chat(messages: Msg[], o: { temperature: number; maxTokens: number; timeoutMs: number; schema: unknown | null }): Promise<string> {
+  private async chat(messages: Msg[], o: { temperature: number; maxTokens: number; timeoutMs: number; schema: unknown | null; deadline?: number }): Promise<string> {
     if (!this.cfg.apiKey) throw new LlmError("not_configured", "OPENROUTER_API_KEY is not set");
     let lastErr: LlmError | null = null;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -115,16 +156,18 @@ export class OpenRouterLLM implements LLMPort {
         if (!(e instanceof LlmError)) throw e;
         lastErr = e;
         const transient = e.kind === "network" || (e.kind === "http" && (e.status === 429 || (e.status ?? 0) >= 500));
-        if (!transient) throw e; // timeouts are not retried here: the queue retries later
+        if (!transient || (o.deadline !== undefined && o.deadline - Date.now() < 700)) throw e; // timeouts are not retried here: the queue retries later
         await new Promise((r) => setTimeout(r, 500));
       }
     }
     throw lastErr ?? new LlmError("network", "unknown failure");
   }
 
-  private async once(messages: Msg[], o: { temperature: number; maxTokens: number; timeoutMs: number; schema: unknown | null }): Promise<string> {
+  private async once(messages: Msg[], o: { temperature: number; maxTokens: number; timeoutMs: number; schema: unknown | null; deadline?: number }): Promise<string> {
+    const budget = Math.min(o.timeoutMs, (o.deadline ?? Number.POSITIVE_INFINITY) - Date.now());
+    if (budget <= 20) throw new LlmError("timeout", "no time left for another attempt");
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), o.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), budget);
     const body: Record<string, unknown> = {
       model: this.cfg.model,
       messages,
@@ -152,7 +195,7 @@ export class OpenRouterLLM implements LLMPort {
       });
     } catch (e) {
       clearTimeout(timer);
-      if (controller.signal.aborted) throw new LlmError("timeout", `no answer within ${o.timeoutMs} ms`);
+      if (controller.signal.aborted) throw new LlmError("timeout", `no answer within ${Math.round(budget)} ms`);
       throw new LlmError("network", e instanceof Error ? e.message : String(e));
     }
     try {

@@ -20,7 +20,10 @@
     "check:mail": "tsx scripts/check-setup.ts mail",
     "check:redis": "tsx scripts/check-setup.ts redis",
     "oauth:google": "tsx scripts/google-oauth.ts",
-    "demo:roster": "tsx scripts/make-demo-roster.ts"
+    "demo:roster": "tsx scripts/make-demo-roster.ts",
+    "demo:video": "tsx scripts/video/make.ts",
+    "demo:record": "tsx scripts/video/serve.ts",
+    "demo:merge": "tsx scripts/video/merge.ts"
   },
   "dependencies": {
     "@upstash/redis": "1.41.1",
@@ -41,6 +44,7 @@
     "@types/react-dom": "19.3.0",
     "eslint": "10.16.0",
     "eslint-config-next": "16.4.6",
+    "playwright-core": "1.65.1",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
