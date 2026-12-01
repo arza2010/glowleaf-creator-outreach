@@ -58,3 +58,16 @@ The owner said the grading script uploads rosters containing **real email addres
 - Verified in a browser: home loads with no console errors; uploaded a roster, simulated a reply from the UI (INV-001 -> CONFIRMED, confirmation in the outbox), docs page readable on a phone-width viewport. The bad-file upload path was verified over HTTP and in tests, not by clicking the file chooser.
 - Found by hitting the live server and fixed: unknown `/api/*` paths returned Next's HTML 404 and wrong methods an empty 405. Added a JSON catch-all (`/api/[[...path]]`) and JSON 405s on every route, with a test.
 - The Turbopack "whole project traced" warning came from a second fallback path in the prompt loader; it now reads only `process.cwd()/prompts/...`, and the build output was checked to confirm all three prompt files are traced into the API routes.
+
+## Phase 6: deploy-readiness (done, as far as possible without the owner's accounts)
+- `vercel.json` has only a **daily** cron to `/api/tick`: Vercel Hobby allows cron once per day and fails the deploy on anything more frequent (checked in Vercel's docs). Timers and mailbox polling are therefore driven by (1) lazy ticks on every read, reply and upload, (2) explicit `POST /api/tick`, (3) a free external pinger the owner sets up (README step 7). `maxDuration` is set per route (120 s for upload/reply/tick; Hobby allows up to 300 s with Fluid Compute), so `vercel.json` has no `functions` block that could fail to match.
+- Added `npm run check:llm` and `npm run check:mail` so the owner can verify the two things this environment could not: the OpenRouter key and the mailbox login.
+- `scripts/smoke.ts` runs the official sample end to end, an escalation, a counter at the max, an opt-out, the timers (when test controls are on), and the bad-input cases; 26 checks. Run against a local production build with `LLM_MODE=fake`.
+- The fake classifier now ignores audience sizes ("400k followers") so a demo behaves like the real prompt on the fixture cases.
+- ESLint (flat config, `eslint-config-next`) is clean.
+
+### Preflight (docs/08), what was actually run
+- `npm test`: 607 passed. `npm run build`: clean, no warnings. `npm run lint`: clean.
+- Local production build + `npm run smoke`: 26/26. All 17 invalid fixtures over real HTTP: 422, expected codes, `emails_sent: 0`, no creator email recorded, `/api/health` ok afterwards.
+- Secrets: no env files tracked, no key-shaped strings in the tree or in git history, `.env.example` values are empty.
+- NOT run (needs the owner's accounts): `npm run eval` against the real model, `npm run check:mail`, any live email, Vercel/Upstash deployment, the smoke test against the deployed URL, logged-out check, demo video.

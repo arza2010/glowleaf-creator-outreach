@@ -187,6 +187,8 @@ describe("FakeLLM (the stand-in used by tests and LLM_MODE=fake)", () => {
     expect(ruleClassify("").decision).toBe("unclear");
     expect(ruleClassify("I'm out of office until Dec 20. This is an automated reply.").is_auto_reply).toBe(true);
     expect(parseFeeFromText("10000 for the reel, 5000 for each story")).toBeNull();
+    expect(parseFeeFromText("I need 18000. My audience is 400k and I have other offers.")).toBe(18000);
+    expect(parseFeeFromText("I have 800k followers and another brand offered 25000. 20000 is my lowest.")).toBeNull();
   });
   it("can be told to fail", async () => {
     const fake = new FakeLLM();

@@ -15,7 +15,9 @@
     "eval": "tsx tests/eval/run-eval.ts",
     "smoke": "tsx scripts/smoke.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit && eslint src tests scripts"
+    "lint": "tsc --noEmit && eslint src tests scripts",
+    "check:llm": "tsx scripts/check-setup.ts llm",
+    "check:mail": "tsx scripts/check-setup.ts mail"
   },
   "dependencies": {
     "@upstash/redis": "1.41.1",

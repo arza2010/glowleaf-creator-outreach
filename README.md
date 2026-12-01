@@ -1,44 +1,143 @@
-# Glowleaf build pack for Claude Code
+# Glowleaf creator outreach
 
-Everything Claude Code needs to build the Glowleaf creator-outreach app (MESA Term 2 AI mid-term), pre-loaded with the spec, test data and the two runtime AI prompts.
+A brand manager uploads an Excel roster. The app emails each invited creator an offer, reads their email replies with an AI classifier, agrees fees up to each creator's approved maximum (never beyond), asks for clarification once, sends one reminder, honours opt-outs, passes anything the brief does not cover (exclusivity, ad reuse, other asks) to the manager, and finally emails the manager **one** summary with one line per invitation (`INV-001 | CONFIRMED | 12000`). Bad files are rejected with a full list of problems and **nothing** is sent to creators.
 
-## Use it
-1. Copy this folder somewhere on your machine and open a terminal in it.
-2. `git init` (Claude Code will commit after each phase).
-3. Run `claude`, then paste the block from **`PROMPT.md`** as your first message.
-4. Let it work through the six phases. When it asks for credentials or account steps, those are the ones in the list below.
+Built for the MESA Term 2 AI mid-term. The behaviour is specified in [docs/02-spec.md](docs/02-spec.md); every decision the brief left open is in [docs/09-assumptions-and-open-questions.md](docs/09-assumptions-and-open-questions.md) and the build log is [DECISIONS.md](DECISIONS.md).
 
-## What is in the pack
+---
 
-| Path | What it is |
+## What only YOU can do (in this order)
+
+Everything else is built, tested and committed. These steps need your accounts.
+
+1. **OpenRouter key.** Create `.env.local` (copy `.env.example`) and set `OPENROUTER_API_KEY=...`. Never paste it into chat or commit it. Then run:
+   ```bash
+   npm run check:llm      # one real call; confirms the key and model work
+   npm run eval           # 46 real reply cases; must show no invariant failures and >= 95% agreement
+   ```
+   If `eval` shows systematic misses, fix `prompts/classify-reply.system.md` and note it in `DECISIONS.md`. (This has not been run yet: it needs your key.)
+2. **A mailbox the app can send from and read replies in.** Use your MESA mailbox, or any Gmail if the school admin blocks App Passwords.
+   - Turn on 2-Step Verification, then create an App Password at <https://myaccount.google.com/apppasswords>.
+   - In `.env.local`: `EMAIL_MODE=live`, `MAIL_USER=you@...`, `MAIL_APP_PASSWORD=...` (spaces are fine).
+   - Check it, sending one test email to an address you own:
+     ```bash
+     npm run check:mail -- --send-to your.other@email.com
+     ```
+   - Important: from now on, roster addresses receive **real** emails. Use addresses you control for your own tests.
+3. **GitHub:** create a **public** repo and push this folder (`git remote add origin <url> && git push -u origin main`). Check `git log` has no secrets first (none were committed).
+4. **Vercel:** import the repo (deploy from the repo's default branch, not the CLI). In Project Settings, **turn off Deployment Protection / Vercel Authentication** (a login wall scores 0).
+5. **Redis:** add the **Upstash Redis** integration from the Vercel Marketplace to the project and confirm `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` / `KV_REST_API_TOKEN`) were injected. Without it, state is lost between requests.
+6. **Environment variables on Vercel:** `OPENROUTER_API_KEY`, `EMAIL_MODE=live`, `MAIL_USER`, `MAIL_APP_PASSWORD`, `ENABLE_TEST_CONTROLS=true`. Optional: `REMINDER_AFTER_MIN`, `FINAL_WAIT_AFTER_REMINDER_MIN` (see below). Redeploy after adding them.
+7. **A free pinger, because replies and timers need something to wake them.** Vercel Hobby cron runs only once a day (the `vercel.json` cron is daily on purpose; an every-minute cron would fail the deploy on Hobby). At <https://cron-job.org> (free) create a job: `POST https://<your-app>.vercel.app/api/tick` every 1 minute. Without it, replies are still read whenever anyone loads a page or calls the API, but not while the app is idle.
+8. **Smoke test the live site:** `npm run smoke -- https://<your-app>.vercel.app` (all checks should pass). Note: with live email on, the smoke roster's `@example.com` creator addresses receive real (bouncing) emails; that is expected.
+9. **Open the live URL in a private window** (logged out), `GET /api/health` must show `"store":"redis"`, `"email_mode":"live"`, `"llm":"configured"`. Upload `fixtures/rosters/valid/01_official_sample.xlsx` with your own email as the creator and reply from that inbox.
+10. **Record the demo video in your own voice** using [docs/07-demo-video-outline.md](docs/07-demo-video-outline.md), and set it to "anyone with the link".
+11. Ask the course team the open questions at the bottom of docs/09, and check whether the 29 Nov 2026 due date was extended.
+
+Full checklist: [docs/08-submission-checklist.md](docs/08-submission-checklist.md).
+
+---
+
+## How it works
+
+```
+upload .xlsx -> parse + validate (all errors at once) -> new run -> offer emails (SMTP)
+creator replies by email -> IMAP poll -> route to run + invitation -> AI classifies the text (JSON)
+   -> pure decision engine (src/core/engine.ts) decides status, fee, who is emailed -> emails sent -> state saved
+timers (reminder, no response) run on every tick; when every invitation is closed -> one summary email
+```
+
+- **Code decides, the model only reads and writes.** Fee limits, counters, statuses and recipients come from `src/core/engine.ts`, a pure function. The model classifies a reply into a fixed JSON schema and may draft the middle paragraph of an email; it is never shown `max_fee` or `standard_fee` (only the one fee an email mentions, unlabelled).
+- **Every AI output is validated.** Classifications go through a zod schema (one repair retry). Drafts go through a guard (numbers, forbidden words, length, markdown, links) and are replaced by a deterministic template on any failure. An AI failure is never treated as "no": the reply is queued, retried, then escalated to the manager with the creator's text.
+- **Hostile replies** can only ever cause: confirm at a fee at or below the creator's maximum, or escalate.
+- **Real email both ways.** Sent through a Gmail/Workspace mailbox (SMTP). Replies are read from the same mailbox (IMAP, read-only: nothing is marked read or deleted) and matched to the right invitation by `In-Reply-To`, else by the `[INV-xxx]` subject tag plus the sender's address. Quoted history is stripped before the AI reads it. Mail from strangers, bounces and auto-responders is ignored and never answered. Every email is also recorded in the app's outbox.
+
+## Run locally
+
+```bash
+npm install
+cp .env.example .env.local        # add keys as above; leave EMAIL_MODE=outbox for no real sending
+npm run dev                       # http://localhost:3000
+```
+
+No key yet? `LLM_MODE=fake ENABLE_TEST_CONTROLS=true npm run dev` uses a keyword stand-in for the AI so you can click through everything (never use it for the assessment).
+
+| Command | What it does |
 |---|---|
-| `PROMPT.md` | The kickoff prompt to paste into Claude Code |
-| `CLAUDE.md` | Rules Claude Code keeps in mind for the whole project |
-| `docs/02-spec.md` | **Single source of truth** for behaviour: rules, state machine, API, validation |
-| `docs/03-architecture.md` | Stack, folders, env vars, persistence, serverless timers, deploy steps |
-| `docs/04-nine-checks-and-cut.md` | Nine Checks and The Cut for this brief |
-| `docs/05-component-map.md` | Component Map (for the in-class test) |
-| `docs/06-test-plan.md` | Test layers, invariants, end-to-end scenarios |
-| `docs/07-demo-video-outline.md` | What to show in the 20-mark demo video |
-| `docs/08-submission-checklist.md` | The pre-submission check, link by link |
-| `docs/09-assumptions-and-open-questions.md` | Every decision the brief left open, with the risk if wrong |
-| `docs/source/` | The two Mesa PDFs and the input template |
-| `prompts/` | Runtime prompts for the AI classifier and email drafter, plus the JSON schema |
-| `fixtures/rosters/` | 8 valid and 17 invalid Excel files plus `expected.json` |
-| `fixtures/replies/replies.json` | 46 creator-reply cases with expected classification and outcome |
-| `scripts/` | Fixture generators (Python) |
-| `.env.example` | Environment variables |
+| `npm run dev` / `build` / `start` | Next.js |
+| `npm test` | 607 unit + integration tests (memory store, fake clock, fake AI; no network, no key) |
+| `npm run eval` | Opt-in: the real AI over `fixtures/replies/replies.json`, per-field agreement |
+| `npm run smoke -- <url>` | Full flow against a running app |
+| `npm run check:llm`, `npm run check:mail` | Verify your OpenRouter key and mailbox |
+| `npm run lint` | Typecheck + ESLint |
+| `python3 scripts/make_fixtures.py && python3 scripts/make_reply_cases.py` | Regenerate fixtures |
 
-## What only you can do
-1. **Anthropic API key** for the AI steps. Put it in `.env.local` locally and in Vercel's env vars. Never commit it.
-2. **GitHub**: create a **public** repo and push.
-3. **Vercel**: import the repo, then turn **off** Deployment Protection / Vercel Authentication so the app opens without a login.
-4. **Redis**: add the Upstash Redis integration from the Vercel Marketplace to the project.
-5. **Env vars on Vercel**: see `.env.example`. Set `ENABLE_TEST_CONTROLS=true`.
-6. **Test logged out**: open the live URL in a private window.
-7. **Record the demo video** in your own voice using `docs/07-demo-video-outline.md`, and set it to viewable by link.
-8. If you can, ask the course team the open questions at the bottom of `docs/09-...`.
+## Environment variables
 
-## Heads-up
-- The schedule PDF dates the build due 29 Nov 2026. Check you are still within an extension if that has passed.
-- Replace the placeholder `manager@example.com` style addresses in your own tests with ones you control if you turn on live email.
+See `.env.example`. Never commit real values.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `OPENROUTER_API_KEY` | none | Required for the AI steps |
+| `LLM_MODEL` | `anthropic/claude-sonnet-5.5` | Any OpenRouter model with JSON output |
+| `LLM_DRAFTING` | `on` | `off` = templates only |
+| `LLM_MODE` | `openrouter` | `fake` = local demo stand-in |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | none | Production store. Absent = in-memory (dev only) |
+| `EMAIL_MODE` | `outbox` | `live` = really send and read mail |
+| `MAIL_USER`, `MAIL_APP_PASSWORD`, `EMAIL_FROM_NAME` | none / `Glowleaf` | Gmail/Workspace mailbox |
+| `INBOUND_POLL` | `on` in live | `off` stops reading the mailbox |
+| `REMINDER_AFTER_MIN` | `30` | Minutes after the last email before the one reminder |
+| `FINAL_WAIT_AFTER_REMINDER_MIN` | `30` | Minutes after that before NO_RESPONSE |
+| `ENABLE_TEST_CONTROLS` | `false` | `true` on Vercel for the assessment: `advance_seconds` and the UI simulators |
+| `CURRENCY_LABEL`, `BRAND_NAME`, `SIGNOFF` | `INR`, `Glowleaf`, `Team Glowleaf` | Email wording |
+| `CRON_SECRET` | none | If set, `GET /api/tick` needs `Authorization: Bearer <secret>` (Vercel's cron sends it) |
+
+**Timing and the two-hour expectation.** Defaults give a silent creator a reminder at 30 minutes and NO_RESPONSE at about 60, inside the owner's two hours. If a marker script cannot wait that long, set `REMINDER_AFTER_MIN=1` and `FINAL_WAIT_AFTER_REMINDER_MIN=1`.
+
+## API
+
+No authentication anywhere. Every `/api` response is JSON; errors always have `code` and `message` (unknown paths, wrong methods and crashes included). Details and more examples at `/docs`.
+
+```bash
+curl $BASE/api/health
+curl -F "file=@fixtures/rosters/valid/01_official_sample.xlsx" $BASE/api/upload          # or a raw body with an Excel content type
+curl -X POST $BASE/api/replies -H "Content-Type: application/json" \
+     -d '{"run_id":"run_...","invite_id":"INV-001","body":"Can you do 12000? Then I am in."}'
+curl -X POST $BASE/api/tick -H "Content-Type: application/json" -d '{"advance_seconds":2100}'   # needs ENABLE_TEST_CONTROLS=true
+curl $BASE/api/runs/run_...            # state, outbox, events; also runs due timers and reads the mailbox
+curl "$BASE/api/runs/run_.../outbox?invite_id=INV-004"
+curl $BASE/api/outbox                  # every email recorded, across runs
+```
+
+Exact strings (asserted in tests): `ESCALATION [INV-004]`, `Creator outreach summary`, `INV-001 | CONFIRMED | 12000`, `Roster upload rejected`; creator subjects start `[INV-001]`.
+
+## Decisions and assumptions
+
+The brief leaves some things open. The defaults are in [docs/09](docs/09-assumptions-and-open-questions.md). The ones most likely to matter:
+
+- Fees in creator emails read `INR 12,000` (A4); summary fees are plain integers.
+- On escalation the manager is emailed and the creator is **not** (A5): "neither agree nor turn it down".
+- A specific fee at or below the maximum is agreed straight away, even below standard (A6, A12).
+- Reminder at 30 min, NO_RESPONSE 30 min later, configurable (A3).
+- A creator with no email who is not invited is a warning, not an error (A8). A deadline in the past is a warning (A10).
+- Opt-out lasts for the run, not forever (A19): re-uploading a roster starts fresh.
+- Real email through one mailbox; the AI through OpenRouter (A20, A21).
+
+## Layout
+
+```
+src/core/      pure logic: roster parse/validate, decision engine, templates, summary, draft guard (no I/O)
+src/ports/     the edges: store (memory/redis + lock), email (outbox/SMTP), inbound (IMAP), LLM (OpenRouter/fake), clock
+src/services/  runs.ts wires core + ports: upload, reply, tick, mailbox, reads
+src/app/       Next.js: thin API routes and the UI (/, /runs/[id], /docs)
+prompts/       the two runtime AI prompts and the JSON schema
+fixtures/      25 roster files + 46 reply cases; tests load them, never retype them
+tests/         unit, integration, opt-in eval
+```
+
+## Known limits
+
+- The real OpenRouter and mailbox adapters are covered by tests against scripted stand-ins, not run against live services in this repo; use `check:llm`, `check:mail`, `eval` and `smoke` to confirm.
+- Vercel Hobby cron is daily, so timely reply reading while the app is idle needs the free pinger in step 7.
+- `POST /api/replies` and `/api/tick` are open on purpose (a script drives them); `ENABLE_TEST_CONTROLS` is a demo/assessment switch, not a security boundary.
+- Opt-out is per run (A19); there is no permanent global suppression list.

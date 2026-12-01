@@ -6,7 +6,9 @@ import { LlmError, type ClassifyInput, type DraftInput, type LLMPort } from "./l
 
 export function parseFeeFromText(text: string): number | null {
   const found = new Set<number>();
-  for (const m of text.matchAll(/(?:₹|rs\.?\s*|inr\s*)?(\d[\d,]*(?:\.\d+)?)\s*(k|lakhs?|lacs?)?\b/gi)) {
+  // Audience sizes are not fees: "400k followers", "audience of 400k".
+  const cleaned = text.replace(/\d[\d,.]*\s*(?:k|m|lakhs?)?\s*(?:followers|subscribers|fans|likes|views)/gi, " ").replace(/(?:audience|following)\s*(?:is|of|:)?\s*\d[\d,.]*\s*(?:k|m|lakhs?)?/gi, " ");
+  for (const m of cleaned.matchAll(/(?:₹|rs\.?\s*|inr\s*)?(\d[\d,]*(?:\.\d+)?)\s*(k|lakhs?|lacs?)?\b/gi)) {
     let n = Number(m[1].replace(/,/g, ""));
     if (!Number.isFinite(n)) continue;
     const unit = (m[2] ?? "").toLowerCase();
