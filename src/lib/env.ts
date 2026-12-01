@@ -1,0 +1,95 @@
+// Typed environment with defaults (docs/03 "Environment variables"). The only place that reads process.env.
+// Everything is trimmed because pasted Vercel env values often carry stray spaces or newlines.
+
+import type { Brand } from "@/core/templates";
+import { DEFAULT_ENGINE_CONFIG, type EngineConfig } from "@/core/types";
+
+export interface AppConfig {
+  version: string;
+  llm: {
+    mode: "openrouter" | "fake";
+    apiKey: string | null;
+    model: string;
+    baseUrl: string;
+    drafting: boolean; // LLM_DRAFTING=off means templates only
+    classifyTimeoutMs: number;
+    draftTimeoutMs: number;
+  };
+  redis: { url: string; token: string } | null;
+  email: {
+    mode: "outbox" | "live";
+    requested: "outbox" | "live"; // what EMAIL_MODE asked for; differs from mode if credentials are missing
+    user: string | null;
+    appPassword: string | null;
+    fromName: string;
+    smtpHost: string;
+    smtpPort: number;
+    imapHost: string;
+    imapPort: number;
+    pollInbox: boolean;
+  };
+  engine: EngineConfig;
+  brand: Brand;
+  testControls: boolean;
+  cronSecret: string | null;
+}
+
+type Env = Record<string, string | undefined>;
+
+const clean = (v: string | undefined): string | null => {
+  const t = (v ?? "").trim();
+  return t === "" ? null : t;
+};
+
+function minutes(v: string | undefined, fallback: number): number {
+  const n = Number(clean(v));
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+export function loadConfig(env: Env = process.env): AppConfig {
+  const brandName = clean(env.BRAND_NAME) ?? "Glowleaf";
+  const requested = clean(env.EMAIL_MODE)?.toLowerCase() === "live" ? "live" : "outbox";
+  const user = clean(env.MAIL_USER);
+  const appPassword = clean(env.MAIL_APP_PASSWORD)?.replace(/\s+/g, "") ?? null; // Google shows app passwords in 4 groups
+  const live = requested === "live" && user !== null && appPassword !== null;
+  const redisUrl = clean(env.UPSTASH_REDIS_REST_URL) ?? clean(env.KV_REST_API_URL);
+  const redisToken = clean(env.UPSTASH_REDIS_REST_TOKEN) ?? clean(env.KV_REST_API_TOKEN);
+
+  return {
+    version: clean(env.VERCEL_GIT_COMMIT_SHA)?.slice(0, 7) ?? clean(env.APP_VERSION) ?? "dev",
+    llm: {
+      mode: clean(env.LLM_MODE)?.toLowerCase() === "fake" ? "fake" : "openrouter",
+      apiKey: clean(env.OPENROUTER_API_KEY),
+      model: clean(env.LLM_MODEL) ?? "anthropic/claude-sonnet-5.5",
+      baseUrl: (clean(env.OPENROUTER_BASE_URL) ?? "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
+      drafting: clean(env.LLM_DRAFTING)?.toLowerCase() !== "off",
+      classifyTimeoutMs: 15_000,
+      draftTimeoutMs: 8_000,
+    },
+    redis: redisUrl && redisToken ? { url: redisUrl, token: redisToken } : null,
+    email: {
+      mode: live ? "live" : "outbox",
+      requested,
+      user,
+      appPassword,
+      fromName: clean(env.EMAIL_FROM_NAME) ?? brandName,
+      smtpHost: clean(env.SMTP_HOST) ?? "smtp.gmail.com",
+      smtpPort: Number(clean(env.SMTP_PORT)) || 465,
+      imapHost: clean(env.IMAP_HOST) ?? "imap.gmail.com",
+      imapPort: Number(clean(env.IMAP_PORT)) || 993,
+      pollInbox: live && clean(env.INBOUND_POLL)?.toLowerCase() !== "off",
+    },
+    engine: {
+      ...DEFAULT_ENGINE_CONFIG,
+      reminderAfterMs: minutes(env.REMINDER_AFTER_MIN, 30) * 60_000,
+      finalWaitAfterReminderMs: minutes(env.FINAL_WAIT_AFTER_REMINDER_MIN, 30) * 60_000,
+    },
+    brand: {
+      brand: brandName,
+      signoff: clean(env.SIGNOFF) ?? `Team ${brandName}`,
+      currency: clean(env.CURRENCY_LABEL) ?? "INR",
+    },
+    testControls: clean(env.ENABLE_TEST_CONTROLS)?.toLowerCase() === "true",
+    cronSecret: clean(env.CRON_SECRET),
+  };
+}
