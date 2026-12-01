@@ -20,8 +20,12 @@ export interface AppConfig {
   email: {
     mode: "outbox" | "live";
     requested: "outbox" | "live"; // what EMAIL_MODE asked for; differs from mode if credentials are missing
+    auth: "password" | "oauth"; // how we log in to the mailbox
     user: string | null;
     appPassword: string | null;
+    googleClientId: string | null;
+    googleClientSecret: string | null;
+    googleRefreshToken: string | null;
     fromName: string;
     smtpHost: string;
     smtpPort: number;
@@ -54,7 +58,11 @@ export function loadConfig(env: Env = process.env): AppConfig {
   const requested = clean(env.EMAIL_MODE)?.toLowerCase() === "live" ? "live" : "outbox";
   const user = clean(env.MAIL_USER);
   const appPassword = clean(env.MAIL_APP_PASSWORD)?.replace(/\s+/g, "") ?? null; // Google shows app passwords in 4 groups
-  const live = requested === "live" && user !== null && appPassword !== null;
+  const googleClientId = clean(env.GOOGLE_CLIENT_ID);
+  const googleClientSecret = clean(env.GOOGLE_CLIENT_SECRET);
+  const googleRefreshToken = clean(env.GOOGLE_REFRESH_TOKEN);
+  const oauth = googleClientId !== null && googleClientSecret !== null && googleRefreshToken !== null; // preferred when all three are set
+  const live = requested === "live" && user !== null && (oauth || appPassword !== null);
   const redisUrl = clean(env.UPSTASH_REDIS_REST_URL) ?? clean(env.KV_REST_API_URL);
   const redisToken = clean(env.UPSTASH_REDIS_REST_TOKEN) ?? clean(env.KV_REST_API_TOKEN);
 
@@ -74,8 +82,12 @@ export function loadConfig(env: Env = process.env): AppConfig {
     email: {
       mode: live ? "live" : "outbox",
       requested,
+      auth: oauth ? "oauth" : "password",
       user,
       appPassword,
+      googleClientId,
+      googleClientSecret,
+      googleRefreshToken,
       fromName: clean(env.EMAIL_FROM_NAME) ?? brandName,
       smtpHost: clean(env.SMTP_HOST) ?? "smtp.gmail.com",
       smtpPort: Number(clean(env.SMTP_PORT)) || 465,

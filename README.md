@@ -16,15 +16,20 @@ Everything else is built, tested and committed. These steps need your accounts.
    npm run eval           # 46 real reply cases; must show no invariant failures and >= 95% agreement
    ```
    If `eval` shows systematic misses, fix `prompts/classify-reply.system.md` and note it in `DECISIONS.md`. (This has not been run yet: it needs your key.)
-2. **A Gmail account the app can send from and read replies in.** Create a **new, dedicated Gmail** for this (recommended), or use a personal one. A school (MESA) Google Workspace account cannot be used here: App Passwords require 2-Step Verification, and the school has not enabled it.
-   - In that Gmail: turn on **2-Step Verification**, then create an **App Password** at <https://myaccount.google.com/apppasswords>. Make sure **IMAP is enabled** (Gmail Settings > Forwarding and POP/IMAP).
-   - In `.env.local`: `EMAIL_MODE=live`, `MAIL_USER=that.address@gmail.com`, `MAIL_APP_PASSWORD=...` (spaces are fine).
+2. **A Gmail account the app can send from and read replies in.** Two ways to log in; use whichever works for your account (put the values in `.env.local`, set `EMAIL_MODE=live` and `MAIL_USER=the.address@gmail.com`):
+   - **Option A, App Password** (needs 2-Step Verification on the account, which the MESA Workspace does not have): create it at <https://myaccount.google.com/apppasswords> and set `MAIL_APP_PASSWORD`.
+   - **Option B, Google OAuth** (no 2-Step Verification needed, so it may work with a MESA account):
+     1. <https://console.cloud.google.com> > create a project > **APIs & Services > OAuth consent screen**. User type **Internal** if offered (MESA account), else **External**. Add yourself under **Test users**.
+     2. **Credentials > Create credentials > OAuth client ID > Application type "Desktop app"**. Copy the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+     3. Run `npm run oauth:google`. Your browser opens Google's consent page; approve "Read, compose, send and delete all your email in Gmail" (that is the scope Gmail's SMTP and IMAP require; the app only sends mail and reads replies). The refresh token is saved into `.env.local` for you.
+     4. If Google says the app is blocked (access_denied), the Workspace admin restricts third-party apps: use a personal Gmail instead.
+     5. Note: an "External" app in Testing mode has refresh tokens that expire after 7 days. Re-run `npm run oauth:google` if `check:mail` later reports an expired token.
+   - Also make sure **IMAP is enabled** (Gmail Settings > Forwarding and POP/IMAP).
    - Check it, sending one test email to an address you own:
      ```bash
      npm run check:mail -- --send-to your.other@email.com
      ```
-   - Creators will see this Gmail address as the sender, so pick a sensible name (for example `glowleaf.outreach@gmail.com`) and set `EMAIL_FROM_NAME`.
-   - From now on, roster addresses receive **real** emails. Use addresses you control for your own tests.
+   - Creators will see this address as the sender (set `EMAIL_FROM_NAME`). From now on, roster addresses receive **real** emails: use addresses you control for your own tests.
 3. **GitHub:** create a **public** repo and push this folder (`git remote add origin <url> && git push -u origin main`). Check `git log` has no secrets first (none were committed).
 4. **Vercel:** import the repo (deploy from the repo's default branch, not the CLI). In Project Settings, **turn off Deployment Protection / Vercel Authentication** (a login wall scores 0).
 5. **Redis:** add the **Upstash Redis** integration from the Vercel Marketplace to the project and confirm `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` / `KV_REST_API_TOKEN`) were injected. Without it, state is lost between requests.
@@ -66,10 +71,10 @@ No key yet? `LLM_MODE=fake ENABLE_TEST_CONTROLS=true npm run dev` uses a keyword
 | Command | What it does |
 |---|---|
 | `npm run dev` / `build` / `start` | Next.js |
-| `npm test` | 630 unit + integration tests (memory store, fake clock, fake AI; no network, no key) |
+| `npm test` | 637 unit + integration tests (memory store, fake clock, fake AI; no network, no key) |
 | `npm run eval` | Opt-in: the real AI over `fixtures/replies/replies.json`, per-field agreement |
 | `npm run smoke -- <url>` | Full flow against a running app |
-| `npm run check:llm`, `npm run check:mail` | Verify your OpenRouter key and mailbox |
+| `npm run check:llm`, `check:redis`, `check:mail`, `oauth:google` | Verify your OpenRouter key, Upstash, mailbox; one-time Google consent |
 | `npm run lint` | Typecheck + ESLint |
 | `python3 scripts/make_fixtures.py && python3 scripts/make_reply_cases.py` | Regenerate fixtures |
 
@@ -87,7 +92,8 @@ See `.env.example`. Never commit real values.
 | `LLM_MODE` | `openrouter` | `fake` = local demo stand-in |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | none | Production store. Absent = in-memory (dev only) |
 | `EMAIL_MODE` | `outbox` | `live` = really send and read mail |
-| `MAIL_USER`, `MAIL_APP_PASSWORD`, `EMAIL_FROM_NAME` | none / `Glowleaf` | Gmail account with an App Password |
+| `MAIL_USER`, `MAIL_APP_PASSWORD`, `EMAIL_FROM_NAME` | none / `Glowleaf` | Gmail login by App Password |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | none | Gmail login by OAuth instead (preferred when all three are set) |
 | `INBOUND_POLL` | `on` in live | `off` stops reading the mailbox |
 | `REMINDER_AFTER_MIN` | `30` | Minutes after the last email before the one reminder |
 | `FINAL_WAIT_AFTER_REMINDER_MIN` | `30` | Minutes after that before NO_RESPONSE |

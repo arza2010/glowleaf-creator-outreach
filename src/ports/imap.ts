@@ -6,6 +6,7 @@ import { simpleParser, type ParsedMail } from "mailparser";
 import { looksAutomated } from "@/core/inbound";
 import type { AppConfig } from "@/lib/env";
 import type { InboundMessage, InboundPort, PollOptions, PollResult } from "./inbound";
+import { accessTokenProvider, imapAuth } from "./mail-auth";
 
 const refs = (v: string | string[] | undefined): string[] => (Array.isArray(v) ? v : v ? v.split(/\s+/) : []).filter(Boolean);
 
@@ -16,14 +17,17 @@ function headerText(parsed: ParsedMail, name: string): string | null {
 
 export class ImapInbound implements InboundPort {
   readonly mode = "imap" as const;
-  constructor(private readonly cfg: AppConfig["email"]) {}
+  private readonly getToken: () => Promise<string>;
+  constructor(private readonly cfg: AppConfig["email"]) {
+    this.getToken = accessTokenProvider(cfg);
+  }
 
   async poll(opts: PollOptions): Promise<PollResult> {
     const client = new ImapFlow({
       host: this.cfg.imapHost,
       port: this.cfg.imapPort,
       secure: true,
-      auth: { user: this.cfg.user ?? "", pass: this.cfg.appPassword ?? "" },
+      auth: await imapAuth(this.cfg, this.getToken),
       logger: false,
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,

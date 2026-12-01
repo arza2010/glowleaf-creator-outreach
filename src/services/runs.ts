@@ -735,7 +735,7 @@ export function createServices(deps: Deps) {
 
   async function health(): Promise<ApiResult> {
     const warnings: string[] = [];
-    if (config.email.requested === "live" && config.email.mode !== "live") warnings.push("EMAIL_MODE=live but MAIL_USER / MAIL_APP_PASSWORD are missing: emails are only recorded in the outbox.");
+    if (config.email.requested === "live" && config.email.mode !== "live") warnings.push("EMAIL_MODE=live but the mailbox login is incomplete (MAIL_USER plus MAIL_APP_PASSWORD, or MAIL_USER plus GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / GOOGLE_REFRESH_TOKEN): emails are only recorded in the outbox.");
     if (store.kind === "memory" && process.env.VERCEL) warnings.push("Using the in-memory store on Vercel: state will be lost between requests. Add the Upstash Redis integration.");
     if (llm.mode === "openrouter" && !llm.configured) warnings.push("OPENROUTER_API_KEY is missing: replies cannot be read and will be escalated to the manager.");
     return {
@@ -745,6 +745,7 @@ export function createServices(deps: Deps) {
         version: config.version,
         store: store.kind,
         email_mode: email.mode,
+        mail_auth: email.mode === "live" ? config.email.auth : null,
         inbound: inbound && config.email.pollInbox ? inbound.mode : "off",
         llm: llm.mode === "fake" ? "fake" : llm.configured ? "configured" : "missing",
         test_controls: config.testControls,

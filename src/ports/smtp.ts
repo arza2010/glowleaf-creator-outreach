@@ -3,6 +3,7 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import type { AppConfig } from "@/lib/env";
 import { BaseEmailPort, type OutgoingEmail } from "./email";
+import { smtpAuth } from "./mail-auth";
 
 export class SmtpEmailPort extends BaseEmailPort {
   readonly mode = "live" as const;
@@ -21,7 +22,7 @@ export class SmtpEmailPort extends BaseEmailPort {
         host: this.cfg.smtpHost,
         port: this.cfg.smtpPort,
         secure: this.cfg.smtpPort === 465,
-        auth: { user: this.cfg.user ?? "", pass: this.cfg.appPassword ?? "" },
+        auth: smtpAuth(this.cfg),
         pool: true,
         maxConnections: 5,
         connectionTimeout: 10_000,

@@ -2,12 +2,15 @@
 //   npm run check:llm                       one real classification call through OpenRouter
 //   npm run check:mail                      logs in to SMTP and IMAP, counts inbox messages
 //   npm run check:mail -- --send-to me@x.com  also sends ONE test email to that address
+//   npm run check:redis                     writes, reads and deletes one test key in Upstash
 
 import path from "node:path";
 import nodemailer from "nodemailer";
 import { ImapFlow } from "imapflow";
 import { loadConfig } from "../src/lib/env";
 import { OpenRouterLLM } from "../src/ports/openrouter";
+import { accessTokenProvider, imapAuth, smtpAuth } from "../src/ports/mail-auth";
+import { RedisStore } from "../src/ports/redis";
 
 for (const f of [".env.local", ".env"]) {
   try {
@@ -32,15 +35,33 @@ async function checkLlm() {
   console.log("draft OK ->", d.slice(0, 160).replace(/\s+/g, " "));
 }
 
+async function checkRedis() {
+  if (!cfg.redis) throw new Error("UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN must be set in .env.local (the REST ones, not the redis:// connection string)");
+  const store = RedisStore.fromEnv(cfg.redis.url, cfg.redis.token);
+  const t0 = Date.now();
+  const name = `check:${Date.now()}`;
+  await store.setIdem(name, { ok: true });
+  const back = (await store.getIdem(name)) as { ok?: boolean } | null;
+  if (!back?.ok) throw new Error("wrote a value but could not read it back");
+  const lockOk = await store.withLock(`check-${Date.now()}`, async () => true);
+  console.log(`Redis OK in ${Date.now() - t0} ms: write, read and lock all work (${cfg.redis.url.replace(/^https?:\/\//, "").split(".")[0]}...)`);
+  if (!lockOk) throw new Error("lock failed");
+}
+
 async function checkMail() {
   const e = cfg.email;
-  if (!e.user || !e.appPassword) throw new Error("MAIL_USER and MAIL_APP_PASSWORD must be set in .env.local");
-  console.log(`Mailbox: ${e.user}`);
-  const transport = nodemailer.createTransport({ host: e.smtpHost, port: e.smtpPort, secure: e.smtpPort === 465, auth: { user: e.user, pass: e.appPassword }, connectionTimeout: 10_000 });
+  if (!e.user || (e.auth === "password" && !e.appPassword)) throw new Error("Set MAIL_USER plus either MAIL_APP_PASSWORD, or GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET + GOOGLE_REFRESH_TOKEN, in .env.local");
+  console.log(`Mailbox: ${e.user} (login by ${e.auth === "oauth" ? "Google OAuth" : "App Password"})`);
+  const getToken = accessTokenProvider(e);
+  if (e.auth === "oauth") {
+    await getToken();
+    console.log("Google OAuth token refresh OK");
+  }
+  const transport = nodemailer.createTransport({ host: e.smtpHost, port: e.smtpPort, secure: e.smtpPort === 465, auth: smtpAuth(e), connectionTimeout: 10_000 });
   await transport.verify();
   console.log(`SMTP login OK (${e.smtpHost}:${e.smtpPort})`);
 
-  const imap = new ImapFlow({ host: e.imapHost, port: e.imapPort, secure: true, auth: { user: e.user, pass: e.appPassword }, logger: false });
+  const imap = new ImapFlow({ host: e.imapHost, port: e.imapPort, secure: true, auth: await imapAuth(e, getToken), logger: false });
   imap.on("error", () => undefined);
   await imap.connect();
   try {
@@ -63,11 +84,12 @@ async function checkMail() {
   try {
     if (mode === "llm") await checkLlm();
     else if (mode === "mail") await checkMail();
-    else throw new Error("Usage: tsx scripts/check-setup.ts llm|mail");
+    else if (mode === "redis") await checkRedis();
+    else throw new Error("Usage: tsx scripts/check-setup.ts llm|mail|redis");
     console.log("\nOK");
   } catch (err) {
     console.error("\nFAILED:", err instanceof Error ? err.message : err);
-    if (mode === "mail") console.error("If this is a school (Google Workspace) account, your admin may have disabled App Passwords. A personal Gmail works the same way.");
+    if (mode === "mail") console.error("Common causes: IMAP not enabled in Gmail settings; wrong App Password; OAuth refresh token expired (npm run oauth:google); or a Workspace admin blocking third-party apps (then use a personal Gmail).");
     process.exit(1);
   }
 })();

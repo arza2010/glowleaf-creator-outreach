@@ -103,3 +103,16 @@ Fixed, each with a regression test (`tests/integration/review-fixes.test.ts`):
 - A21 in docs/09 updated to the Gemini default.
 Not changed, by decision: the external pinger (needed because Hobby cron is daily; README step 7); very large rosters (hundreds of invitations; the brief says 12 to 15) and Vercel's 4.5 MB request-body limit are documented as known limits; opt-out scope stays per run (A19); an uninvited creator with no email stays a warning (A8, required by fixture 06).
 Noted: the classifier receives `offered_fee` (the standard fee at first, the max after a counter) and drafts receive the one fee the email states. CLAUDE.md says the model never sees `max_fee` or `standard_fee`; what it never sees is those as labelled values or any cap/limit concept. These numbers are what the creator was already told, per spec 7.1.
+
+## Live checks run with the owner's credentials (2026-12-01)
+- `npm run check:redis`: Upstash write, read and lock all work (about 0.6 s round trip).
+- `npm run check:llm`: `google/gemini-3.8-flash` via OpenRouter returned a valid classification for the test reply in about 3 s and a drafted paragraph.
+- `npm run eval` (46 real cases): **EVAL PASSED**. All checked fields agree on 40/42 non-borderline cases (95.2%); the engine outcome matched the fixture on 42/42; 0 invariant failures (nothing confirmed above max). The two disagreements were `accept_and_optout` (model said `propose_fee` with the same fee, same outcome) and `unclear_and_optout` (model said `decline`, same outcome: DECLINED, no email), plus one borderline case (`unclear_two_fees`, the model escalated it as an "other ask"). The prompt was not changed.
+- Not yet run: `check:mail` (needs the mailbox login), any live email, deploy.
+
+## Google OAuth for the mailbox
+- The owner reported that others log in to Google via OAuth. Added it beside the App Password: if `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REFRESH_TOKEN` are all set, SMTP uses nodemailer's OAuth2 (it refreshes tokens itself) and IMAP uses an access token we refresh (`src/ports/mail-auth.ts`, cached until 60 s before expiry). OAuth needs no 2-Step Verification, so it may work for the MESA account unless the Workspace admin blocks third-party apps.
+- Scope is `https://mail.google.com/`, the one Gmail SMTP/IMAP accept for OAuth.
+- `npm run oauth:google` does the one-time consent (loopback redirect on 127.0.0.1:53682, Desktop-app client) and writes `GOOGLE_REFRESH_TOKEN` into `.env.local` without printing it. `/api/health` reports `mail_auth`.
+- Caveat documented in README: an External app in Testing mode has refresh tokens that expire after 7 days. Internal apps (Workspace) do not.
+- Unit-tested against a scripted fetch only; the real Google calls have not been run.
