@@ -4,7 +4,7 @@
     {
       "name": "glowleaf-dev-demo",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "LLM_MODE=fake ENABLE_TEST_CONTROLS=true npm run dev -- --port 3100"],
+      "runtimeArgs": ["-c", "EMAIL_MODE=outbox LLM_MODE=fake ENABLE_TEST_CONTROLS=true UPSTASH_REDIS_REST_URL= UPSTASH_REDIS_REST_TOKEN= KV_REST_API_URL= KV_REST_API_TOKEN= npm run dev -- --port 3100"],
       "port": 3100
     }
   ]

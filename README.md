@@ -44,6 +44,10 @@ Full checklist: [docs/08-submission-checklist.md](docs/08-submission-checklist.m
 
 ---
 
+## The UI
+
+A neon control-room interface: a live system-status pill (store, mail mode, AI), a drag-and-drop launch zone, and a run page with a progress ring, animated counters, a pipeline board (creators as cards moving between In flight, Confirmed, Escalated, Declined, No response), a terminal-style live feed, an expandable log of every email sent, a test-control console, and the final summary with a confetti burst when a run completes. Pure CSS plus a few small client components; it respects `prefers-reduced-motion` and works at phone width.
+
 ## How it works
 
 ```

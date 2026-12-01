@@ -54,9 +54,9 @@ export function TestControls({ runId, inviteIds }: { runId: string; inviteIds: s
   }
 
   return (
-    <div className="card">
-      <h2 style={{ marginTop: 0 }}>Test controls</h2>
-      <p className="muted small">These exist so the flow can be demonstrated without waiting hours. They are enabled by ENABLE_TEST_CONTROLS.</p>
+    <div className="card glow">
+      <h2 style={{ marginTop: 0 }}>Command console</h2>
+      <p className="muted small">Test controls: simulate a creator reply or move time forward, so the whole flow can be shown without waiting hours. Enabled by ENABLE_TEST_CONTROLS.</p>
       <form onSubmit={simulate}>
         <div className="row">
           <div>

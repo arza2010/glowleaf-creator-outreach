@@ -1,14 +1,46 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import Confetti from "@/components/Confetti";
+import CountUp from "@/components/CountUp";
 import { AutoRefresh, TestControls } from "@/components/RunControls";
+import Ring from "@/components/Ring";
 import { getServices } from "@/lib/container";
-import type { Run } from "@/core/types";
 import { formatMoney } from "@/core/money";
+import { isTerminal, type Invitation, type Run } from "@/core/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { timeZone: "UTC", hour12: false }) + " UTC";
+const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { timeZone: "UTC", hour12: false });
+
+const COLUMNS: { title: string; color: string; statuses: string[] }[] = [
+  { title: "In flight", color: "#00f0ff", statuses: ["PENDING_SEND", "AWAITING_REPLY"] },
+  { title: "Confirmed", color: "#b6ff3b", statuses: ["CONFIRMED"] },
+  { title: "Escalated", color: "#ffb800", statuses: ["ESCALATED"] },
+  { title: "Declined", color: "#ff3b6b", statuses: ["DECLINED"] },
+  { title: "No response", color: "#8b5cf6", statuses: ["NO_RESPONSE"] },
+];
+
+function CreatorCard({ inv, color, currency, index, pending }: { inv: Invitation; color: string; currency: string; index: number; pending: boolean }) {
+  return (
+    <div className="cr" style={{ ["--c" as string]: color, animationDelay: `${index * 50}ms` }}>
+      <div className="id">{inv.invite_id}</div>
+      <div className="name">{inv.creator.name ?? "(no name)"}</div>
+      <div className="mail">{inv.creator.email}</div>
+      <div className="fee">
+        {inv.status === "CONFIRMED" && inv.confirmed_fee !== null ? formatMoney(inv.confirmed_fee, currency) : <>{formatMoney(inv.offered_fee, currency)} <small>on offer</small></>}
+      </div>
+      <div className="meters" aria-label="Counters">
+        <i className={inv.counter_sent ? "hit" : ""}>COUNTER {inv.counter_sent}</i>
+        <i className={inv.clarifications_sent ? "hit" : ""}>CLARIF {inv.clarifications_sent}</i>
+        <i className={inv.reminders_sent ? "hit" : ""}>REMIND {inv.reminders_sent}</i>
+      </div>
+      {inv.opted_out && <div className="note">opted out: never emailed again</div>}
+      {inv.escalation_reason && <div className="note">needs the manager: {inv.escalation_reason}</div>}
+      {pending && <div className="note">reply waiting for the AI to read it</div>}
+    </div>
+  );
+}
 
 export default async function RunPage({ params }: { params: Promise<{ runId: string }> }) {
   const { runId } = await params;
@@ -17,24 +49,53 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
   if (res.status !== 200) notFound();
   const run = res.body as unknown as Run;
   const currency = svc.config.brand.currency;
-  const counts = run.invitations.reduce<Record<string, number>>((m, i) => ({ ...m, [i.status]: (m[i.status] ?? 0) + 1 }), {});
+
+  const resolved = run.invitations.filter((i) => isTerminal(i.status)).length;
+  const count = (statuses: string[]) => run.invitations.filter((i) => statuses.includes(i.status)).length;
+  const pendingFor = new Set(run.pending_replies.map((p) => p.invite_id));
+  const summaries = run.outbox.filter((e) => e.kind === "summary" && e.error === null);
+  const failedMail = run.outbox.filter((e) => e.error !== null).length;
+
   const timeline = [
-    ...run.events.map((e) => ({ at: e.at, who: e.invite_id ?? "run", text: `${e.type}${e.detail ? `: ${e.detail}` : ""}` })),
-    ...run.invitations.flatMap((i) => i.events.map((e) => ({ at: e.at, who: i.invite_id, text: `${e.type}${e.detail ? `: ${e.detail}` : ""}` }))),
+    ...run.events.map((e) => ({ at: e.at, who: e.invite_id ?? "run", type: e.type, text: `${e.type}${e.detail ? `: ${e.detail}` : ""}` })),
+    ...run.invitations.flatMap((i) => i.events.map((e) => ({ at: e.at, who: i.invite_id, type: e.type, text: `${e.type}${e.detail ? `: ${e.detail}` : ""}` }))),
   ].sort((a, b) => a.at.localeCompare(b.at));
+
+  const tiles = [
+    { k: "Confirmed", n: count(["CONFIRMED"]), c: "#b6ff3b" },
+    { k: "In flight", n: count(["PENDING_SEND", "AWAITING_REPLY"]), c: "#00f0ff" },
+    { k: "Escalated", n: count(["ESCALATED"]), c: "#ffb800" },
+    { k: "Declined", n: count(["DECLINED"]), c: "#ff3b6b" },
+    { k: "No response", n: count(["NO_RESPONSE"]), c: "#8b5cf6" },
+    { k: "Emails sent", n: run.outbox.length, c: "#ff2bd6" },
+  ];
 
   return (
     <>
       <AutoRefresh active={!run.complete} />
+      {run.complete && <Confetti />}
       <p className="small"><Link href="/">&larr; All runs</Link></p>
-      <h1>Run <code>{run.run_id}</code></h1>
-      <div className="row">
+      <p className="eyebrow">{"// mission control"}</p>
+      <h1>Run <span className="grad">{run.run_id}</span></h1>
+      <div className="row" style={{ marginBottom: 18 }}>
         {run.complete ? <span className="badge CONFIRMED">complete</span> : <span className="badge AWAITING_REPLY">in progress</span>}
         <span className="muted small">started {new Date(run.created_at).toLocaleString("en-GB", { timeZone: "UTC" })} UTC</span>
         <span className="muted small">summary {run.summary_sent ? "sent" : "not sent yet"}</span>
+        {failedMail > 0 && <span className="badge DECLINED">{failedMail} delivery error{failedMail === 1 ? "" : "s"}</span>}
       </div>
-      <div className="stats">
-        {Object.entries(counts).map(([s, n]) => <span key={s} className={`badge ${s}`}>{s.replace("_", " ")}: {n}</span>)}
+
+      <div className="card glow">
+        <div className="row" style={{ gap: 22, alignItems: "center" }}>
+          <Ring value={resolved} total={run.invitations.length} />
+          <div className="stats">
+            {tiles.map((t) => (
+              <div className="stat" key={t.k} style={{ ["--c" as string]: t.c }}>
+                <div className="n"><CountUp value={t.n} /></div>
+                <div className="k">{t.k}</div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
       {run.warnings.length > 0 && (
@@ -44,60 +105,76 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
         </div>
       )}
 
-      <h2>Invitations</h2>
-      <div className="card table-wrap">
-        <table>
-          <thead>
-            <tr><th>Invite</th><th>Creator</th><th>Status</th><th>Fee</th><th>Counter</th><th>Clarif.</th><th>Reminder</th><th>Notes</th></tr>
-          </thead>
-          <tbody>
-            {run.invitations.map((i) => (
-              <tr key={i.invite_id}>
-                <td><strong>{i.invite_id}</strong></td>
-                <td>{i.creator.name ?? "(no name)"}<br /><span className="muted small">{i.creator.email}</span></td>
-                <td><span className={`badge ${i.status}`}>{i.status}</span></td>
-                <td>
-                  {i.status === "CONFIRMED" && i.confirmed_fee !== null ? <strong>{formatMoney(i.confirmed_fee, currency)}</strong> : <span className="muted">on offer: {formatMoney(i.offered_fee, currency)}</span>}
-                </td>
-                <td>{i.counter_sent}</td>
-                <td>{i.clarifications_sent}</td>
-                <td>{i.reminders_sent}</td>
-                <td className="small">
-                  {i.opted_out && <div>opted out: never emailed again</div>}
-                  {i.escalation_reason && <div>escalated: {i.escalation_reason}</div>}
-                  {run.pending_replies.some((p) => p.invite_id === i.invite_id) && <div>reply waiting for the AI to read it</div>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {summaries.length > 0 && (
+        <>
+          <h2>Final summary</h2>
+          {summaries.map((s) => (
+            <div className="card summary-card" key={s.id}>
+              <div className="row small muted" style={{ marginBottom: 6 }}>
+                <span className="kind summary">summary</span> to {s.to} &middot; subject <code>{s.subject}</code>
+              </div>
+              <pre>{s.body}</pre>
+            </div>
+          ))}
+        </>
+      )}
+
+      <h2>Pipeline</h2>
+      <div className="board">
+        {COLUMNS.map((col) => {
+          const items = run.invitations.filter((i) => col.statuses.includes(i.status));
+          return (
+            <div className="col" key={col.title} style={{ ["--c" as string]: col.color }}>
+              <header>
+                {col.title}
+                <span className="count">{items.length}</span>
+              </header>
+              {items.map((inv, idx) => (
+                <CreatorCard key={inv.invite_id} inv={inv} color={col.color} currency={currency} index={idx} pending={pendingFor.has(inv.invite_id)} />
+              ))}
+            </div>
+          );
+        })}
       </div>
 
-      {svc.config.testControls && <TestControls runId={run.run_id} inviteIds={run.invitations.map((i) => i.invite_id)} />}
+      {svc.config.testControls && (
+        <>
+          <h2>Console</h2>
+          <TestControls runId={run.run_id} inviteIds={run.invitations.map((i) => i.invite_id)} />
+        </>
+      )}
 
-      <h2>Outbox ({run.outbox.length} emails)</h2>
-      <p className="muted small">Every email the system sends is recorded here, {svc.store.kind === "memory" ? "" : ""}whether or not real delivery is switched on.</p>
+      <h2>Live feed</h2>
+      <div className="terminal">
+        <div className="bar"><i /><i /><i /><b>glowleaf@outreach ~ events</b></div>
+        <ul>
+          {timeline.slice(-150).reverse().map((e, i) => (
+            <li key={i} className={e.type}>
+              <span className="t">{time(e.at)}</span>
+              <span className="w">{e.who}</span>
+              <span>{e.text}</span>
+            </li>
+          ))}
+          <li className="cursor"><span className="t">&gt;</span></li>
+        </ul>
+      </div>
+
+      <h2>Transmissions ({run.outbox.length} emails)</h2>
+      <p className="muted small" style={{ marginTop: -4 }}>Every email the system sends is recorded here, whether or not real delivery is switched on.</p>
       <div className="card">
-        {run.outbox.length === 0 && <p className="muted">Nothing sent yet.</p>}
+        {run.outbox.length === 0 && <p className="muted" style={{ margin: 0 }}>Nothing sent yet.</p>}
         {[...run.outbox].reverse().map((m) => (
           <details className="mail" key={m.id}>
             <summary>
-              <strong>{m.subject}</strong> <span className="muted small">to {m.to} &middot; {m.kind} &middot; {time(m.created_at)} &middot; {m.delivery}</span>
-              {m.error && <span className="badge DECLINED" style={{ marginLeft: 8 }}>delivery failed</span>}
+              <span className={`kind ${m.kind}`}>{m.kind.replace(/_/g, " ")}</span>
+              <span className="subj">{m.subject}</span>
+              <span className="meta">to {m.to} &middot; {time(m.created_at)} UTC &middot; {m.delivery}</span>
+              {m.error && <span className="badge DECLINED">delivery failed</span>}
             </summary>
-            {m.error && <p className="small" style={{ color: "var(--bad)" }}>Error: {m.error}</p>}
+            {m.error && <p className="small" style={{ color: "#ff9db4" }}>Error: {m.error}</p>}
             <pre>{m.body}</pre>
           </details>
         ))}
-      </div>
-
-      <h2>Events</h2>
-      <div className="card">
-        <ul className="timeline">
-          {timeline.slice(-150).reverse().map((e, i) => (
-            <li key={i}><span className="muted">{time(e.at)}</span> <strong>{e.who}</strong> {e.text}</li>
-          ))}
-        </ul>
       </div>
     </>
   );

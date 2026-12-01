@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 interface Problem {
   code: string;
@@ -19,11 +19,13 @@ type Outcome =
 export default function UploadForm() {
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const input = e.currentTarget.elements.namedItem("file") as HTMLInputElement;
-    const file = input.files?.[0];
+    const file = input.current?.files?.[0];
     if (!file) {
       setOutcome({ kind: "error", message: "Choose the roster .xlsx file first." });
       return;
@@ -52,25 +54,44 @@ export default function UploadForm() {
   const where = (p: Problem) => [p.sheet, p.row ? `row ${p.row}` : null, p.field].filter(Boolean).join(", ");
 
   return (
-    <div className="card">
+    <div className="card glow">
       <form onSubmit={submit}>
-        <label htmlFor="file">Roster file (.xlsx with the sheets Creators and Invitations)</label>
+        <label
+          className={`dropzone ${over ? "over" : ""}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setOver(false);
+            if (input.current && e.dataTransfer.files.length > 0) {
+              input.current.files = e.dataTransfer.files;
+              setFileName(e.dataTransfer.files[0].name);
+            }
+          }}
+        >
+          <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#00f0ff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 16V4M12 4l-4 4M12 4l4 4" />
+            <path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" />
+          </svg>
+          <div className="big">{fileName ? <span className="file">{fileName}</span> : "Drop the roster here, or click to choose"}</div>
+          <div className="muted small">.xlsx with the sheets Creators and Invitations</div>
+          <input ref={input} id="file" name="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Roster file" onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)} />
+        </label>
         <div className="row">
-          <input id="file" name="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
-          <button type="submit" disabled={busy}>{busy ? "Starting outreach..." : "Upload and start outreach"}</button>
+          <button type="submit" disabled={busy}>{busy ? "Launching..." : "Upload and start outreach"}</button>
+          <span className="muted small">
+            Not sure of the format? <a href="/Glowleaf_Input_Template.xlsx">Download the template</a>.
+          </span>
         </div>
-        <p className="muted small">
-          Not sure of the format? <a href="/Glowleaf_Input_Template.xlsx">Download the template</a>.
-        </p>
       </form>
 
       {outcome?.kind === "started" && (
         <div className="alert good" role="status">
-          Outreach started: {outcome.emails_sent} of {outcome.invitations} offers sent.{" "}
-          <Link href={`/runs/${outcome.run_id}`}>Open the run</Link>
-          {outcome.warnings.length > 0 && (
-            <ul className="errors">{outcome.warnings.map((w, i) => <li key={i}>Warning: {w.message}</li>)}</ul>
-          )}
+          <strong>Outreach started:</strong> {outcome.emails_sent} of {outcome.invitations} offers sent. <Link href={`/runs/${outcome.run_id}`}>Open the run &rarr;</Link>
+          {outcome.warnings.length > 0 && <ul className="errors">{outcome.warnings.map((w, i) => <li key={i}>Warning: {w.message}</li>)}</ul>}
           {outcome.delivery_errors && outcome.delivery_errors.length > 0 && (
             <ul className="errors">{outcome.delivery_errors.slice(0, 5).map((d, i) => <li key={i}>Could not deliver to {d.to}: {d.error}. It will be retried.</li>)}</ul>
           )}
@@ -82,7 +103,7 @@ export default function UploadForm() {
           <ul className="errors">
             {outcome.errors.map((p, i) => (
               <li key={i}>
-                {p.message} {where(p) && <span className="small">[{where(p)}]</span>}
+                {p.message} {where(p) && <span className="small muted">[{where(p)}]</span>}
               </li>
             ))}
           </ul>
