@@ -24,8 +24,12 @@ export interface Store {
   /** Save changes to an existing run. Keeps the active set in step with `run.complete`. */
   saveRun(run: Run): Promise<void>;
   getRun(runId: string): Promise<Run | null>;
+  /** Several runs in ONE round trip (Redis MGET). Missing runs come back as null. */
+  getRuns(ids: string[]): Promise<(Run | null)[]>;
   recentRunIds(limit: number): Promise<string[]>; // newest first
-  activeRunIds(): Promise<string[]>; // runs that are not complete
+  activeRunIds(): Promise<string[]>; // runs that are not complete (or still owe an email), in no particular order
+  /** Drop a run id that no longer exists from the active set. */
+  forgetActive(runId: string): Promise<void>;
   runIdsForInvite(inviteId: string): Promise<string[]>; // newest first
 
   withLock<T>(name: string, fn: () => Promise<T>, opts?: LockOptions): Promise<T>;

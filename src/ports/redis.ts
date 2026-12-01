@@ -21,6 +21,7 @@ export interface RedisLike {
   sadd(key: string, ...members: string[]): Promise<unknown>;
   srem(key: string, ...members: string[]): Promise<unknown>;
   smembers(key: string): Promise<unknown[]>;
+  mget(...keys: string[]): Promise<unknown[]>;
   expire(key: string, seconds: number): Promise<unknown>;
   incrby(key: string, by: number): Promise<number>;
   eval(script: string, keys: string[], args: string[]): Promise<unknown>;
@@ -76,14 +77,22 @@ export class RedisStore implements Store {
     return decode<Run>(await this.r.get(`run:${runId}`));
   }
 
+  async getRuns(ids: string[]): Promise<(Run | null)[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.r.mget(...ids.map((id) => `run:${id}`)); // one command for all of them
+    return rows.map((x) => decode<Run>(x));
+  }
+
+  async forgetActive(runId: string): Promise<void> {
+    await this.r.srem("runs:active", runId);
+  }
+
   async recentRunIds(limit: number): Promise<string[]> {
     return ((await this.r.lrange("runs:recent", 0, Math.max(0, limit - 1))) as unknown[]).map(String);
   }
 
   async activeRunIds(): Promise<string[]> {
-    const active = new Set(((await this.r.smembers("runs:active")) as unknown[]).map(String));
-    const recent = await this.recentRunIds(KEEP.runs);
-    return recent.filter((id) => active.has(id));
+    return ((await this.r.smembers("runs:active")) as unknown[]).map(String); // one command
   }
 
   async runIdsForInvite(inviteId: string): Promise<string[]> {

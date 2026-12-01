@@ -34,9 +34,20 @@ for (const [name, make] of makers) {
       for (const id of ["run_1", "run_2", "run_3"]) await s.createRun({ ...makeRun(1), run_id: id });
       expect(await s.recentRunIds(10)).toEqual(["run_3", "run_2", "run_1"]);
       expect(await s.recentRunIds(2)).toEqual(["run_3", "run_2"]);
-      expect(await s.activeRunIds()).toEqual(["run_3", "run_2", "run_1"]);
+      expect((await s.activeRunIds()).sort()).toEqual(["run_1", "run_2", "run_3"]); // order is not promised: it is one cheap read
       await s.saveRun({ ...makeRun(1), run_id: "run_2", complete: true });
-      expect(await s.activeRunIds()).toEqual(["run_3", "run_1"]);
+      expect((await s.activeRunIds()).sort()).toEqual(["run_1", "run_3"]);
+    });
+
+    it("reads several runs in one call, with nulls for missing ones, and can forget a dead id", async () => {
+      const s = make();
+      await s.createRun({ ...makeRun(1), run_id: "run_a" });
+      await s.createRun({ ...makeRun(1), run_id: "run_b" });
+      const rows = await s.getRuns(["run_b", "run_missing", "run_a"]);
+      expect(rows.map((r) => r?.run_id ?? null)).toEqual(["run_b", null, "run_a"]);
+      expect(await s.getRuns([])).toEqual([]);
+      await s.forgetActive("run_a");
+      expect(await s.activeRunIds()).toEqual(["run_b"]);
     });
 
     it("indexes invite IDs per run, newest first, case-insensitively", async () => {

@@ -505,8 +505,8 @@ export function createServices(deps: Deps) {
     change: string;
   }
 
-  async function tickOne(runId: string): Promise<{ changes: TickChange[]; emails: number } | null> {
-    const run0 = await store.getRun(runId);
+  async function tickOne(runId: string, preloaded?: Run): Promise<{ changes: TickChange[]; emails: number } | null> {
+    const run0 = preloaded ?? (await store.getRun(runId));
     if (!run0) return null;
     const now0 = await clock.now();
     if (!hasDueWork(run0, now0, cfg)) return { changes: [], emails: 0 };
@@ -557,14 +557,29 @@ export function createServices(deps: Deps) {
     return { changes, emails: res.records.length };
   }
 
-  async function tickAll(opts: { run_id?: string | null; limit?: number } = {}) {
-    const ids = opts.run_id ? [opts.run_id] : (await store.activeRunIds()).slice(0, opts.limit ?? 50);
+  /** The runs that still need attention, loaded in one batched read. Ids of runs that no longer exist are dropped. */
+  async function loadActive(limit = 50): Promise<Run[]> {
+    const ids = (await store.activeRunIds()).slice(0, limit);
+    if (ids.length === 0) return [];
+    const rows = await store.getRuns(ids);
+    const runs: Run[] = [];
+    await Promise.all(
+      rows.map(async (r, i) => {
+        if (r) runs.push(r);
+        else await store.forgetActive(ids[i]).catch(() => undefined);
+      }),
+    );
+    return runs;
+  }
+
+  async function tickAll(opts: { run_id?: string | null; limit?: number; runs?: Run[] } = {}) {
+    const targets: { id: string; run?: Run }[] = opts.run_id ? [{ id: opts.run_id }] : (opts.runs ?? (await loadActive(opts.limit ?? 50))).map((r) => ({ id: r.run_id, run: r }));
     const changes: TickChange[] = [];
     let emails = 0;
     let checked = 0;
-    const results = await pool(ids, 6, async (id) => {
+    const results = await pool(targets, 6, async ({ id, run }) => {
       try {
-        return await tickOne(id);
+        return await tickOne(id, run);
       } catch (e) {
         if (!(e instanceof LockTimeoutError)) console.error(`tick ${id} failed: ${errText(e)}`);
         return null;
@@ -591,8 +606,14 @@ export function createServices(deps: Deps) {
       }
     }
     if (input.run_id && !(await store.getRun(input.run_id))) return fail(404, "RUN_NOT_FOUND", `There is no run ${input.run_id}.`);
-    const inboundResult = await pollInbox({ force: input.force ?? true });
-    const t = await tickAll({ run_id: input.run_id });
+    // Idle fast path: with nothing open, a tick costs two Redis commands (the clock offset and the open-run list),
+    // so a pinger every minute stays far inside Upstash's free 500K commands a month.
+    const runs = input.run_id ? undefined : await loadActive(50);
+    if (runs && runs.length === 0) {
+      return { status: 200, body: { status: "ok", now: (await clock.now()).toISOString(), runs_checked: 0, emails_sent: 0, changes: [], inbound: inbound && config.email.pollInbox ? { checked: 0, handled: 0, note: "no open invitations" } : null, ...body } };
+    }
+    const inboundResult = await pollInbox({ force: input.force ?? true, runs });
+    const t = await tickAll({ run_id: input.run_id, runs });
     return { status: 200, body: { status: "ok", now: (await clock.now()).toISOString(), runs_checked: t.checked, emails_sent: t.emails, changes: t.changes, inbound: inboundResult, ...body } };
   }
 
@@ -626,9 +647,8 @@ export function createServices(deps: Deps) {
     }
     // 3. No usable subject: only if this sender has exactly one open invitation.
     const open: { run_id: string; invite_id: string }[] = [];
-    for (const runId of await store.activeRunIds()) {
-      const run = await store.getRun(runId);
-      for (const inv of run?.invitations ?? []) if (!isTerminal(inv.status) && canonicalEmail(inv.creator.email) === from) open.push({ run_id: runId, invite_id: inv.invite_id });
+    for (const run of await loadActive(50)) {
+      for (const inv of run.invitations) if (!isTerminal(inv.status) && canonicalEmail(inv.creator.email) === from) open.push({ run_id: run.run_id, invite_id: inv.invite_id });
     }
     return open.length === 1 ? open[0] : null;
   }
@@ -651,20 +671,19 @@ export function createServices(deps: Deps) {
     return { handled: true, ...route };
   }
 
-  async function pollInbox(opts: { force?: boolean } = {}): Promise<Record<string, unknown> | null> {
+  async function pollInbox(opts: { force?: boolean; runs?: Run[] } = {}): Promise<Record<string, unknown> | null> {
     if (!inbound || !config.email.pollInbox) return null;
     const nowMs = Date.now();
     if (!opts.force && nowMs - lastPollAt < config.email.pollThrottleMs) return { skipped: "polled recently" };
     try {
+      // Look before locking: with no open invitation there is nothing to read, so no lock and no mailbox connection.
+      const runs = opts.runs ?? (await loadActive(50));
+      const creatorEmails = new Set(runs.flatMap((r) => r.invitations.filter((i) => !isTerminal(i.status)).map((i) => canonicalEmail(i.creator.email))));
+      if (creatorEmails.size === 0) return { checked: 0, handled: 0, note: "no open invitations" };
       return await store.withLock(
         "inbound-poll",
         async () => {
           lastPollAt = Date.now();
-          const active = await store.activeRunIds();
-          const runs = (await Promise.all(active.slice(0, 50).map((id) => store.getRun(id)))).filter((r): r is Run => !!r);
-          const creatorEmails = new Set(runs.flatMap((r) => r.invitations.filter((i) => !isTerminal(i.status)).map((i) => canonicalEmail(i.creator.email))));
-          if (creatorEmails.size === 0) return { checked: 0, handled: 0, note: "no open invitations" };
-
           const oldest = Math.min(...runs.map((r) => Date.parse(r.created_at)));
           const budgetMs = opts.force ? 25_000 : config.email.pollBudgetMs;
           const poll = await withTimeout(
@@ -708,17 +727,16 @@ export function createServices(deps: Deps) {
   }
 
   async function listRuns(limit = 20): Promise<ApiResult> {
-    await tickAll({ limit: 30 }).catch(() => undefined);
-    await pollInbox().catch(() => undefined);
-    const ids = await store.recentRunIds(Math.min(Math.max(limit, 1), 50));
-    const runs = (await Promise.all(ids.map((id) => store.getRun(id)))).filter((r): r is Run => !!r);
-    return { status: 200, body: { runs } };
+    const active = await loadActive(30).catch(() => [] as Run[]);
+    await tickAll({ runs: active }).catch(() => undefined);
+    await pollInbox({ runs: active }).catch(() => undefined);
+    return { status: 200, body: { runs: await recentRuns(limit) } };
   }
 
   /** The newest runs exactly as stored. No timers, no mailbox: for pages that must load instantly. */
   async function recentRuns(limit = 10): Promise<Run[]> {
     const ids = await store.recentRunIds(Math.min(Math.max(limit, 1), 50));
-    return (await Promise.all(ids.map((id) => store.getRun(id)))).filter((r): r is Run => !!r);
+    return (await store.getRuns(ids)).filter((r): r is Run => !!r); // one batched read
   }
 
   async function outbox(runId: string, inviteId?: string | null): Promise<ApiResult> {

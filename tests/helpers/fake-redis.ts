@@ -65,6 +65,9 @@ export class FakeRedis implements RedisLike {
   async smembers(key: string) {
     return [...this.setOf(key)];
   }
+  async mget(...keys: string[]) {
+    return Promise.all(keys.map((k) => this.get(k)));
+  }
   async expire(key: string, seconds: number) {
     if (this.alive(key)) this.expiry.set(key, this.now() + seconds * 1000);
     return 1;

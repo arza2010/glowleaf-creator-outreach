@@ -40,6 +40,14 @@ export class MemoryStore implements Store {
     return r ? structuredClone(r) : null;
   }
 
+  async getRuns(ids: string[]): Promise<(Run | null)[]> {
+    return Promise.all(ids.map((id) => this.getRun(id)));
+  }
+
+  async forgetActive(runId: string): Promise<void> {
+    this.active.delete(runId);
+  }
+
   async recentRunIds(limit: number): Promise<string[]> {
     return this.recent.slice(0, limit);
   }

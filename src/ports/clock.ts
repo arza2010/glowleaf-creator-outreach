@@ -10,12 +10,18 @@ export interface Clock {
 
 /** Real time plus an offset held in the store (so every serverless instance agrees). */
 export class StoreClock implements Clock {
-  constructor(private readonly store: Store) {}
+  private cached: { offset: number; at: number } | null = null;
+  constructor(
+    private readonly store: Store,
+    private readonly cacheMs = 2000, // the offset almost never changes; do not ask Redis on every call
+  ) {}
   async now(): Promise<Date> {
-    return new Date(Date.now() + (await this.store.getClockOffset()) * 1000);
+    if (!this.cached || Date.now() - this.cached.at > this.cacheMs) this.cached = { offset: await this.store.getClockOffset(), at: Date.now() };
+    return new Date(Date.now() + this.cached.offset * 1000);
   }
   async advance(seconds: number): Promise<void> {
-    await this.store.addClockOffset(seconds);
+    const offset = await this.store.addClockOffset(seconds);
+    this.cached = { offset, at: Date.now() };
   }
 }
 

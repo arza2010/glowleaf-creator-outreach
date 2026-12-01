@@ -34,7 +34,7 @@ Everything else is built, tested and committed. These steps need your accounts.
 4. **Vercel:** import the repo (deploy from the repo's default branch, not the CLI). In Project Settings, **turn off Deployment Protection / Vercel Authentication** (a login wall scores 0).
 5. **Redis:** add the **Upstash Redis** integration from the Vercel Marketplace to the project and confirm `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` / `KV_REST_API_TOKEN`) were injected. Without it, state is lost between requests.
 6. **Environment variables on Vercel:** `OPENROUTER_API_KEY`, `EMAIL_MODE=live`, `MAIL_USER`, `MAIL_APP_PASSWORD`, `ENABLE_TEST_CONTROLS=true`. Optional: `REMINDER_AFTER_MIN`, `FINAL_WAIT_AFTER_REMINDER_MIN` (see below). Redeploy after adding them.
-7. **A free pinger, because replies and timers need something to wake them.** Vercel Hobby cron runs only once a day (the `vercel.json` cron is daily on purpose; an every-minute cron would fail the deploy on Hobby). At <https://cron-job.org> (free) create a job: `POST https://<your-app>.vercel.app/api/tick` every 1 minute. Without it, replies are still read whenever anyone loads a page or calls the API, but not while the app is idle.
+7. **A free pinger, because replies and timers need something to wake them.** Vercel Hobby cron runs only once a day (the `vercel.json` cron is daily on purpose; an every-minute cron would fail the deploy on Hobby). At <https://cron-job.org> (free) create a job: `POST https://<your-app>.vercel.app/api/tick` every 1 minute. Without it, replies are still read whenever anyone loads a page or calls the API, but not while the app is idle. Cost: an idle tick uses 1 Upstash command and a tick with open runs uses about 6 however many are open, so one tick a minute stays inside Upstash's free 500K commands a month (checked against the plan page).
 8. **Smoke test the live site:** `npm run smoke -- https://<your-app>.vercel.app` (all checks should pass). Note: with live email on, the smoke roster's `@example.com` creator addresses receive real (bouncing) emails; that is expected.
 9. **Open the live URL in a private window** (logged out), `GET /api/health` must show `"store":"redis"`, `"email_mode":"live"`, `"llm":"configured"`. Upload `fixtures/rosters/valid/01_official_sample.xlsx` with your own email as the creator and reply from that inbox.
 10. **Record the demo video in your own voice** using [docs/07-demo-video-outline.md](docs/07-demo-video-outline.md), and set it to "anyone with the link".
@@ -75,7 +75,7 @@ No key yet? `LLM_MODE=fake ENABLE_TEST_CONTROLS=true npm run dev` uses a keyword
 | Command | What it does |
 |---|---|
 | `npm run dev` / `build` / `start` | Next.js |
-| `npm test` | 637 unit + integration tests (memory store, fake clock, fake AI; no network, no key) |
+| `npm test` | 644 unit + integration tests (memory store, fake clock, fake AI; no network, no key) |
 | `npm run eval` | Opt-in: the real AI over `fixtures/replies/replies.json`, per-field agreement |
 | `npm run smoke -- <url>` | Full flow against a running app |
 | `npm run check:llm`, `check:redis`, `check:mail`, `oauth:google` | Verify your OpenRouter key, Upstash, mailbox; one-time Google consent |
