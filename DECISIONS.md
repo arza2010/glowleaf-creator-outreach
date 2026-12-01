@@ -77,3 +77,29 @@ The owner said the grading script uploads rosters containing **real email addres
 - Gemini models think before answering and that counts against `max_tokens`, so classify now has a 2000-token budget (draft 1500) and asks for `reasoning: {effort: "low"}`.
 - The adapter steps down on any 400/422 from the provider: level 0 strict JSON schema + low reasoning, level 1 plain JSON mode, level 2 nothing extra (the prompt plus zod validation still hold). The level is remembered for the process. Covered by unit tests on a scripted fetch; the live behaviour on Gemini is still unverified until `npm run check:llm` / `npm run eval` are run with the key.
 - Earlier entries mentioning `anthropic/claude-sonnet-5.5` describe the original default.
+
+## Pre-publish hardening pass
+- Owner said the MESA Workspace has no 2-Step Verification, so App Passwords are unavailable there. The app is unchanged (it needs only SMTP/IMAP credentials), but the setup is now a dedicated Gmail account (README step 2, A20).
+- Baseline cold-start timing on a production build was already small (`/` 0.19 s, first upload < 0.1 s), so lazy imports were not added.
+- AI drafting now has a total budget per operation (`LLM_DRAFT_BUDGET_MS`, default 7 s, concurrency 8); when it runs out, templates are used. A slow model can no longer slow an upload past that.
+- Redis `createRun` indexes invite IDs in parallel; `tickAll` ticks runs 6 at a time.
+- The home page reads runs without ticking timers or polling the mailbox (`recentRuns`), so `/` always loads instantly even if IMAP is slow or down.
+- Inbound sender matching uses a canonical address (Gmail `+tag` and dots ignored) so test setups with a few real inboxes work. It is used only to recognise who a reply is from; the opt-out list and sending still use exact addresses. Ambiguity (two open invitations behind one canonical address, no tag, no In-Reply-To) is never guessed.
+- Our own mail is recognised by its `X-Glowleaf-Kind` header, not by sender address, so a creator who replies from the app's own mailbox address is still read.
+
+## Independent review: findings and what was done
+A fresh reviewer audited the code against the brief and spec (read-only; it reproduced several issues with throwaway tests). Each finding was checked against the code before acting.
+Fixed, each with a regression test (`tests/integration/review-fixes.test.ts`):
+- **Webhook dedupe:** mail posted to `/api/inbound-email` without a Message-ID all shared the key `uid:0`, so only the first per run was processed. Now no id means no dedupe (a real Message-ID or a real mailbox UID still dedupes).
+- **Lost summaries/escalations:** a send that failed after retries was only logged. Failed non-offer emails now go to a durable `resend_queue` on the run, retried on tick 60 s apart up to 3 attempts (creator mail is still blocked if they opt out meanwhile), and a finished run with pending re-sends stays on the tick list.
+- **Mailbox poll limits:** the IMAP envelope scan is one batched command, capped at 200 messages, with a time budget (8 s for read-triggered polls, 25 s for explicit ticks) and a hard timeout; the cursor only advances as far as mail was actually handled, and a first poll that finds nothing keeps using the date search.
+- **Stale mail:** a message dated more than 5 minutes before its run started is ignored (old threads, wiped store); the test-control clock offset is accounted for.
+- **Bottom-posted replies** (reply written below a `>` quote) are now read instead of becoming "empty".
+- **Run lock** TTL raised from 20 s to 60 s (wait 30 s), because live sends can outlast 20 s. Lock timeouts anywhere return JSON 503 `BUSY`.
+- **Rejection notices** are capped at 5 managers.
+- **Opt-out in a late reply** to a closed invitation is now remembered (the AI is asked only to spot the opt-out; its failure is ignored).
+- **Fractional fees:** a fee the creator names is rounded to a whole unit and anything below 1 is treated as unclear, so summary lines always match `\d+`.
+- **Clock:** zero or negative `advance_seconds` is ignored.
+- A21 in docs/09 updated to the Gemini default.
+Not changed, by decision: the external pinger (needed because Hobby cron is daily; README step 7); very large rosters (hundreds of invitations; the brief says 12 to 15) and Vercel's 4.5 MB request-body limit are documented as known limits; opt-out scope stays per run (A19); an uninvited creator with no email stays a warning (A8, required by fixture 06).
+Noted: the classifier receives `offered_fee` (the standard fee at first, the max after a counter) and drafts receive the one fee the email states. CLAUDE.md says the model never sees `max_fee` or `standard_fee`; what it never sees is those as labelled values or any cap/limit concept. These numbers are what the creator was already told, per spec 7.1.

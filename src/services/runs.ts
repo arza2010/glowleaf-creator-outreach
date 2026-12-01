@@ -26,13 +26,14 @@ import {
   offerActions,
   queueReply,
   removePending,
+  resendActions,
   tickRun,
 } from "@/core/engine";
 import { extractInviteTags, stripQuotedReply } from "@/core/inbound";
 import { parseRoster } from "@/core/roster";
 import { formatEscalation, formatRejectionNotice, formatSummary, SUMMARY_SUBJECT } from "@/core/summary";
 import { assembleEmail, draftFacts, type EmailFacts } from "@/core/templates";
-import { normEmail, truncate } from "@/core/text";
+import { canonicalEmail, normEmail, truncate } from "@/core/text";
 import { validateRoster } from "@/core/validate";
 import {
   isTerminal,
@@ -102,6 +103,10 @@ async function pool<T, R>(items: T[], size: number, fn: (x: T, i: number) => Pro
 const draftKey = (a: { invite_id: string; kind: string; fee: number | null }) => `${a.invite_id}|${a.kind}|${a.fee}`;
 const newId = (prefix: string, bytes = 6) => `${prefix}_${randomBytes(bytes).toString("hex")}`;
 const todayOf = (now: Date) => now.toISOString().slice(0, 10);
+function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(message)), ms)))]).finally(() => clearTimeout(timer));
+}
 const errText = (e: unknown) => truncate(e instanceof Error ? e.message : String(e), 200);
 
 export function createServices(deps: Deps) {
@@ -121,12 +126,16 @@ export function createServices(deps: Deps) {
     fee,
   });
 
-  /** Ask the AI for each creator email in the plan. Never throws: a failed draft just means "use the template". */
+  /**
+   * Ask the AI for each creator email in the plan. Never throws: a failed or slow draft just means "use the template".
+   * The whole batch has a time budget, so AI drafting can never make an upload or a reply noticeably slow.
+   */
   async function prepareDrafts(run: Run, actions: Action[]): Promise<Map<string, string>> {
     const drafts = new Map<string, string>();
     if (!config.llm.drafting || !llm.configured) return drafts;
     const wanted = actions.filter((a): a is Extract<Action, { type: "email_creator" }> => a.type === "email_creator");
-    await pool(wanted, 5, async (a) => {
+    if (wanted.length === 0) return drafts;
+    const work = pool(wanted, 8, async (a) => {
       const inv = findInvitation(run, a.invite_id);
       if (!inv) return;
       try {
@@ -136,7 +145,10 @@ export function createServices(deps: Deps) {
         /* template will be used */
       }
     });
-    return drafts;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([work, new Promise<void>((resolve) => (timer = setTimeout(resolve, config.llm.draftBudgetMs)))]);
+    clearTimeout(timer);
+    return new Map(drafts); // whatever finished in time; late drafts are simply not used
   }
 
   interface Prepared {
@@ -148,6 +160,11 @@ export function createServices(deps: Deps) {
   }
 
   function prepare(run: Run, action: Action, drafts: Map<string, string>): Prepared | null {
+    if (action.type === "resend_email") {
+      const item = (run.resend_queue ?? []).find((r) => r.id === action.resend_id);
+      if (!item) return null;
+      return { action, audience: item.audience, inviteId: item.invite_id, out: { run_id: run.run_id, invite_id: item.invite_id, kind: item.kind, to: item.to, subject: item.subject, body: item.body } };
+    }
     if (action.type === "email_creator") {
       const inv = findInvitation(run, action.invite_id);
       if (!inv) return null;
@@ -162,9 +179,14 @@ export function createServices(deps: Deps) {
       const { subject, body } = formatEscalation(inv, action.reasons, action.creator_message, brand);
       return { action, audience: "manager", inviteId: inv.invite_id, out: { run_id: run.run_id, invite_id: inv.invite_id, kind: "escalation", to: inv.manager_email, subject, body } };
     }
-    const rows = action.invite_ids.map((id) => findInvitation(run, id)).filter((i): i is Invitation => !!i);
-    return { action, audience: "manager", inviteId: null, out: { run_id: run.run_id, invite_id: null, kind: "summary", to: action.manager_email, subject: SUMMARY_SUBJECT, body: formatSummary(rows) } };
+    if (action.type === "email_summary") {
+      const rows = action.invite_ids.map((id) => findInvitation(run, id)).filter((i): i is Invitation => !!i);
+      return { action, audience: "manager", inviteId: null, out: { run_id: run.run_id, invite_id: null, kind: "summary", to: action.manager_email, subject: SUMMARY_SUBJECT, body: formatSummary(rows) } };
+    }
+    return null;
   }
+
+  const withoutResend = (run: Run, id: string): Run => ({ ...run, resend_queue: (run.resend_queue ?? []).filter((r) => r.id !== id) });
 
   /** Send a batch of actions, record the results on the run, and return any follow-up actions they caused. */
   async function perform(run: Run, actions: Action[], now: Date, drafts: Map<string, string>): Promise<{ run: Run; records: OutboxEmail[]; followUps: Action[] }> {
@@ -188,12 +210,28 @@ export function createServices(deps: Deps) {
       const res = results[i];
       if (!p || !res) continue;
       if (res.blocked) {
+        if (p.action.type === "resend_email") cur = withoutResend(cur, p.action.resend_id);
         cur = addRunEvent(cur, now, "email_blocked_opted_out", p.inviteId ?? undefined, `${p.out.kind} not sent: creator opted out`);
         continue;
       }
       const rec = res.record!;
       records.push(rec);
       cur = { ...cur, outbox: [...cur.outbox, rec].slice(-500) };
+      if (p.action.type === "resend_email") {
+        const item = (cur.resend_queue ?? []).find((r) => r.id === (p.action as { resend_id: string }).resend_id);
+        if (item) {
+          if (rec.error === null) {
+            cur = withoutResend(cur, item.id);
+            cur = addRunEvent(cur, now, "email_resent", item.invite_id ?? undefined, `${item.kind} to ${item.to} delivered on attempt ${item.attempts + 1}`);
+          } else if (item.attempts + 1 >= cfg.maxDeliveryAttempts) {
+            cur = withoutResend(cur, item.id);
+            cur = addRunEvent(cur, now, "email_gave_up", item.invite_id ?? undefined, `${item.kind} to ${item.to} could not be delivered: ${rec.error}`);
+          } else {
+            cur = { ...cur, resend_queue: (cur.resend_queue ?? []).map((r) => (r.id === item.id ? { ...r, attempts: r.attempts + 1, next_attempt_at: new Date(now.getTime() + cfg.offerRetryDelayMs).toISOString() } : r)) };
+          }
+        }
+        continue;
+      }
       if (p.action.type === "email_creator" && p.draftSource === "template" && config.llm.drafting && drafts.has(draftKey(p.action))) {
         cur = addRunEvent(cur, now, "draft_rejected", p.inviteId ?? undefined, `${p.action.kind}: AI draft failed the guard, template used`);
       }
@@ -206,6 +244,14 @@ export function createServices(deps: Deps) {
           followUps.push(...f.actions);
         }
       } else if (rec.error !== null) {
+        // Keep the exact email so a later tick can send it again: a summary or escalation must not be lost to one SMTP hiccup.
+        cur = {
+          ...cur,
+          resend_queue: [
+            ...(cur.resend_queue ?? []),
+            { id: newId("rs"), kind: p.out.kind, invite_id: p.inviteId, to: p.out.to, subject: p.out.subject, body: p.out.body, audience: p.audience, attempts: 1, next_attempt_at: new Date(now.getTime() + cfg.offerRetryDelayMs).toISOString() },
+          ],
+        };
         if (p.inviteId) {
           const inv = findInvitation(cur, p.inviteId);
           if (inv) cur = { ...cur, invitations: cur.invitations.map((x) => (x.invite_id === inv.invite_id ? addEvent(inv, now, "email_failed", `${rec.kind}: ${rec.error}`) : x)) };
@@ -262,7 +308,7 @@ export function createServices(deps: Deps) {
         if (rec.provider_id && rec.run_id && rec.invite_id) await store.indexMessageId(rec.provider_id, rec.run_id, rec.invite_id);
       }
       return { before, run: saved, records: settled.records };
-    });
+    }, { ttlMs: 60_000, waitMs: 30_000 }); // sends can be slow in live mode: the lock must outlive them
   }
 
   // ---------- upload ----------
@@ -331,7 +377,7 @@ export function createServices(deps: Deps) {
   async function notifyManagersOfRejection(managers: string[], errors: Problem[], warnings: Problem[], now: Date): Promise<string[]> {
     const sent: string[] = [];
     const { subject, body } = formatRejectionNotice(errors, warnings);
-    for (const to of managers) {
+    for (const to of managers.slice(0, 5)) { // a bad file with hundreds of addresses must not turn into a mail storm
       try {
         const r = await email.send({ run_id: null, invite_id: null, kind: "rejection_notice", to, subject, body }, { audience: "manager", optedOutEmails: [], now });
         if (r.record) {
@@ -409,8 +455,17 @@ export function createServices(deps: Deps) {
     // Classify OUTSIDE the lock. Empty replies and replies to closed invitations need no AI.
     let cls: Classification | null = null;
     let classifyError: string | null = null;
-    if (isTerminal(inv.status) || text.trim() === "") {
+    if (text.trim() === "") {
       cls = emptyReplyClassification();
+    } else if (isTerminal(inv.status)) {
+      // Nothing can change for a closed invitation, but an opt-out in a late reply must still be remembered (spec 6).
+      cls = emptyReplyClassification();
+      try {
+        const late = await llm.classify({ reply: text, offered_fee: inv.offered_fee });
+        cls = { ...emptyReplyClassification(), opt_out: late.opt_out };
+      } catch {
+        /* the late reply is ignored either way */
+      }
     } else {
       try {
         cls = await llm.classify({ reply: text, offered_fee: inv.offered_fee });
@@ -485,7 +540,7 @@ export function createServices(deps: Deps) {
           actions.push(...f.actions);
         }
       }
-      actions.push(...offerActions(cur, cfg, now));
+      actions.push(...offerActions(cur, cfg, now), ...resendActions(cur, now));
       const t = tickRun(cur, now, cfg);
       return { run: t.run, actions: [...actions, ...t.actions] };
     };
@@ -507,17 +562,19 @@ export function createServices(deps: Deps) {
     const changes: TickChange[] = [];
     let emails = 0;
     let checked = 0;
-    for (const id of ids) {
+    const results = await pool(ids, 6, async (id) => {
       try {
-        const r = await tickOne(id);
-        if (r) {
-          checked++;
-          changes.push(...r.changes);
-          emails += r.emails;
-        }
+        return await tickOne(id);
       } catch (e) {
         if (!(e instanceof LockTimeoutError)) console.error(`tick ${id} failed: ${errText(e)}`);
+        return null;
       }
+    });
+    for (const r of results) {
+      if (!r) continue;
+      checked++;
+      changes.push(...r.changes);
+      emails += r.emails;
     }
     return { checked, changes, emails };
   }
@@ -526,11 +583,11 @@ export function createServices(deps: Deps) {
     const body: Record<string, unknown> = {};
     const adv = Number(input.advance_seconds);
     if (input.advance_seconds !== undefined && input.advance_seconds !== null) {
-      if (config.testControls && Number.isFinite(adv) && adv !== 0) {
+      if (config.testControls && Number.isFinite(adv) && adv > 0) {
         await clock.advance(adv);
         body.advanced_seconds = adv;
       } else {
-        body.advance_ignored = config.testControls ? "advance_seconds must be a non-zero number" : "test controls are off (ENABLE_TEST_CONTROLS is not true)";
+        body.advance_ignored = config.testControls ? "advance_seconds must be a positive number" : "test controls are off (ENABLE_TEST_CONTROLS is not true)";
       }
     }
     if (input.run_id && !(await store.getRun(input.run_id))) return fail(404, "RUN_NOT_FOUND", `There is no run ${input.run_id}.`);
@@ -543,10 +600,10 @@ export function createServices(deps: Deps) {
 
   /** Find which run and invitation an incoming email answers. Never guesses between creators. */
   async function routeInbound(msg: InboundMessage): Promise<{ run_id: string; invite_id: string } | null> {
-    const from = normEmail(msg.from);
+    const from = canonicalEmail(msg.from);
     const owns = (run: Run | null, inviteId: string) => {
       const inv = run ? findInvitation(run, inviteId) : undefined;
-      return !!inv && normEmail(inv.creator.email) === from;
+      return !!inv && canonicalEmail(inv.creator.email) === from;
     };
 
     // 1. The reply names an email we sent (In-Reply-To / References).
@@ -571,18 +628,24 @@ export function createServices(deps: Deps) {
     const open: { run_id: string; invite_id: string }[] = [];
     for (const runId of await store.activeRunIds()) {
       const run = await store.getRun(runId);
-      for (const inv of run?.invitations ?? []) if (!isTerminal(inv.status) && normEmail(inv.creator.email) === from) open.push({ run_id: runId, invite_id: inv.invite_id });
+      for (const inv of run?.invitations ?? []) if (!isTerminal(inv.status) && canonicalEmail(inv.creator.email) === from) open.push({ run_id: runId, invite_id: inv.invite_id });
     }
     return open.length === 1 ? open[0] : null;
   }
 
   /** One incoming email: route it, cut away quoted history, and process it as a reply. Throws only on a server fault. */
   async function processInbound(msg: InboundMessage): Promise<{ handled: true; run_id: string; invite_id: string } | { handled: false; reason: string }> {
-    if (config.email.user && normEmail(msg.from) === normEmail(config.email.user)) return { handled: false, reason: "sent by our own mailbox" };
-    if (msg.automated) return { handled: false, reason: "automated mail (bounce or auto-responder)" };
+    if (msg.automated) return { handled: false, reason: "automated mail (bounce, auto-responder, or a copy of our own mail)" };
     const route = await routeInbound(msg);
     if (!route) return { handled: false, reason: "no matching invitation" };
-    const res = await replyInner({ run_id: route.run_id, invite_id: route.invite_id, body: stripQuotedReply(msg.text), from: msg.from, message_id: msg.message_id ?? `uid:${msg.uid}` });
+    if (msg.date) {
+      // Mail written before this run existed cannot be an answer to it (old thread, wiped store, earlier deployment).
+      // Run times may include the test-control clock offset, so compare against the run's real-time start.
+      const run = await store.getRun(route.run_id);
+      const offsetMs = (await store.getClockOffset()) * 1000;
+      if (run && msg.date.getTime() < Date.parse(run.created_at) - Math.max(offsetMs, 0) - 5 * 60_000) return { handled: false, reason: "dated before this run started" };
+    }
+    const res = await replyInner({ run_id: route.run_id, invite_id: route.invite_id, body: stripQuotedReply(msg.text), from: msg.from, message_id: msg.message_id ?? (msg.uid > 0 ? `uid:${msg.uid}` : null) });
     if (res.status >= 500) throw new Error(`could not process mail from ${msg.from}: ${String(res.body.message)}`);
     if (msg.message_id) await store.markInboundSeen(msg.message_id);
     return { handled: true, ...route };
@@ -599,16 +662,22 @@ export function createServices(deps: Deps) {
           lastPollAt = Date.now();
           const active = await store.activeRunIds();
           const runs = (await Promise.all(active.slice(0, 50).map((id) => store.getRun(id)))).filter((r): r is Run => !!r);
-          const creatorEmails = new Set(runs.flatMap((r) => r.invitations.filter((i) => !isTerminal(i.status)).map((i) => normEmail(i.creator.email))));
+          const creatorEmails = new Set(runs.flatMap((r) => r.invitations.filter((i) => !isTerminal(i.status)).map((i) => canonicalEmail(i.creator.email))));
           if (creatorEmails.size === 0) return { checked: 0, handled: 0, note: "no open invitations" };
 
           const oldest = Math.min(...runs.map((r) => Date.parse(r.created_at)));
-          const poll = await inbound.poll({
-            cursor: await store.getInboundCursor(),
-            sinceDate: new Date(oldest - 10 * 60_000),
-            isInteresting: (from) => creatorEmails.has(normEmail(from)),
-            limit: 30,
-          });
+          const budgetMs = opts.force ? 25_000 : config.email.pollBudgetMs;
+          const poll = await withTimeout(
+            inbound.poll({
+              cursor: await store.getInboundCursor(),
+              sinceDate: new Date(oldest - 10 * 60_000),
+              isInteresting: (from) => creatorEmails.has(canonicalEmail(from)),
+              limit: 30,
+              deadline: Date.now() + budgetMs,
+            }),
+            budgetMs + 4_000,
+            "mailbox poll took too long",
+          );
           let handled = 0;
           const ignored: string[] = [];
           for (const msg of poll.messages) {
@@ -646,6 +715,12 @@ export function createServices(deps: Deps) {
     return { status: 200, body: { runs } };
   }
 
+  /** The newest runs exactly as stored. No timers, no mailbox: for pages that must load instantly. */
+  async function recentRuns(limit = 10): Promise<Run[]> {
+    const ids = await store.recentRunIds(Math.min(Math.max(limit, 1), 50));
+    return (await Promise.all(ids.map((id) => store.getRun(id)))).filter((r): r is Run => !!r);
+  }
+
   async function outbox(runId: string, inviteId?: string | null): Promise<ApiResult> {
     const run = await store.getRun(runId);
     if (!run) return fail(404, "RUN_NOT_FOUND", `There is no run ${runId}.`);
@@ -679,7 +754,7 @@ export function createServices(deps: Deps) {
     };
   }
 
-  return { upload, reply, tick, tickAll, pollInbox, routeInbound, processInbound, getRun, listRuns, outbox, mailLog, health, store, clock, config };
+  return { upload, reply, tick, tickAll, pollInbox, routeInbound, processInbound, getRun, listRuns, recentRuns, outbox, mailLog, health, store, clock, config };
 }
 
 export type Services = ReturnType<typeof createServices>;

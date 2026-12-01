@@ -27,6 +27,10 @@ describe("loadConfig", () => {
     expect(loadConfig({}).email.pollThrottleMs).toBe(8000);
     expect(loadConfig({ INBOUND_POLL_THROTTLE_MS: "0" }).email.pollThrottleMs).toBe(0);
   });
+  it("AI drafting has a total time budget", () => {
+    expect(loadConfig({}).llm.draftBudgetMs).toBe(7000);
+    expect(loadConfig({ LLM_DRAFT_BUDGET_MS: "1500" }).llm.draftBudgetMs).toBe(1500);
+  });
   it("timers are configurable in minutes; nonsense falls back to the default", () => {
     expect(loadConfig({ REMINDER_AFTER_MIN: "2", FINAL_WAIT_AFTER_REMINDER_MIN: "3" }).engine).toMatchObject({ reminderAfterMs: 120_000, finalWaitAfterReminderMs: 180_000 });
     expect(loadConfig({ REMINDER_AFTER_MIN: "abc" }).engine.reminderAfterMs).toBe(30 * 60_000);

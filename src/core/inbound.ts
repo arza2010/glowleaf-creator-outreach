@@ -16,28 +16,40 @@ const QUOTE_MARKERS: RegExp[] = [
   /^>?\s*-{2,}\s*Forwarded message\s*-{2,}/im,
 ];
 
+function dropSignature(text: string): string {
+  return text
+    .replace(/\n--\s*\n[\s\S]*$/, "") // "-- " signature delimiter
+    .replace(/\n?Sent from my (?:iPhone|iPad|Android|Galaxy|mobile)[^\n]*$/i, "")
+    .trim();
+}
+
 /** The creator's own words: quoted history, signatures from phones and our own offer text are cut off. */
 export function stripQuotedReply(raw: string): string {
-  let text = raw.replace(/\r\n?/g, "\n");
+  const text = raw.replace(/\r\n?/g, "\n");
   let cut = text.length;
-  for (const re of QUOTE_MARKERS) {
+  let cutEnd = text.length;
+  let gmailStyle = false;
+  for (const [i, re] of QUOTE_MARKERS.entries()) {
     const m = re.exec(text);
-    if (m && m.index < cut) cut = m.index;
+    if (m && m.index < cut) {
+      cut = m.index;
+      cutEnd = m.index + m[0].length;
+      gmailStyle = i === 0 || i === 4; // "On ... wrote:" / French variant: the quote that follows is `>`-prefixed
+    }
   }
-  text = text.slice(0, cut);
-  text = text
-    .split("\n")
-    .filter((line) => !/^\s*>/.test(line)) // quoted lines
-    .join("\n");
-  text = text.replace(/\n--\s*\n[\s\S]*$/, ""); // "-- " signature delimiter
-  text = text.replace(/\n?Sent from my (?:iPhone|iPad|Android|Galaxy|mobile)[^\n]*$/i, "");
-  return text.trim();
+  const unquoted = (t: string) => t.split("\n").filter((line) => !/^\s*>/.test(line)).join("\n");
+  const top = dropSignature(unquoted(text.slice(0, cut)));
+  if (top !== "") return top;
+  // Bottom-posted: the reply sits BELOW the quoted block. Only for `>`-quoting clients, where the quote is unambiguous.
+  if (gmailStyle) return dropSignature(unquoted(text.slice(cutEnd)));
+  return "";
 }
 
 const AUTOMATED_SENDER = /^(?:mailer-daemon|postmaster|no-?reply|donotreply|do-not-reply|bounce[s]?|notifications?)@/i;
 
 /** Mail that is clearly not a person replying: bounces, auto-responders, list mail. */
-export function looksAutomated(msg: { from: string; autoSubmitted?: string | null; precedence?: string | null; xAutoreply?: boolean }): boolean {
+export function looksAutomated(msg: { from: string; autoSubmitted?: string | null; precedence?: string | null; xAutoreply?: boolean; ours?: boolean }): boolean {
+  if (msg.ours) return true; // a copy of mail this app sent (it carries our X-Glowleaf-Kind header)
   if (AUTOMATED_SENDER.test(msg.from)) return true;
   if (msg.autoSubmitted && msg.autoSubmitted.toLowerCase() !== "no") return true;
   if (msg.precedence && /^(bulk|junk|auto_reply|list)$/i.test(msg.precedence.trim())) return true;

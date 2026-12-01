@@ -24,6 +24,8 @@ export interface PollOptions {
   /** Only messages from addresses we care about are downloaded in full. */
   isInteresting: (fromAddress: string) => boolean;
   limit: number;
+  /** Absolute time (ms since epoch) after which the poll must stop and return what it has. */
+  deadline?: number;
 }
 
 export interface PollResult {
@@ -50,7 +52,7 @@ export class MemoryInbox implements InboundPort {
       message_id: `<in-${this.nextUid}@test>`,
       in_reply_to: null,
       references: [],
-      date: new Date(),
+      date: null, // tests opt in to dates explicitly
       automated: false,
       ...m,
       from: m.from.toLowerCase(),

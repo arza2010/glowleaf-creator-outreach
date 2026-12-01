@@ -14,6 +14,7 @@ export interface AppConfig {
     drafting: boolean; // LLM_DRAFTING=off means templates only
     classifyTimeoutMs: number;
     draftTimeoutMs: number;
+    draftBudgetMs: number; // total time all drafts of one operation may take before templates are used
   };
   redis: { url: string; token: string } | null;
   email: {
@@ -28,6 +29,7 @@ export interface AppConfig {
     imapPort: number;
     pollInbox: boolean;
     pollThrottleMs: number; // minimum gap between mailbox polls triggered by reads
+    pollBudgetMs: number; // how long a read-triggered mailbox poll may take before it gives up
   };
   engine: EngineConfig;
   brand: Brand;
@@ -66,6 +68,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
       drafting: clean(env.LLM_DRAFTING)?.toLowerCase() !== "off",
       classifyTimeoutMs: 15_000,
       draftTimeoutMs: 8_000,
+      draftBudgetMs: Number(clean(env.LLM_DRAFT_BUDGET_MS)) > 0 ? Number(clean(env.LLM_DRAFT_BUDGET_MS)) : 7_000,
     },
     redis: redisUrl && redisToken ? { url: redisUrl, token: redisToken } : null,
     email: {
@@ -79,6 +82,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
       imapHost: clean(env.IMAP_HOST) ?? "imap.gmail.com",
       imapPort: Number(clean(env.IMAP_PORT)) || 993,
       pollInbox: live && clean(env.INBOUND_POLL)?.toLowerCase() !== "off",
+      pollBudgetMs: Number(clean(env.INBOUND_POLL_BUDGET_MS)) > 0 ? Number(clean(env.INBOUND_POLL_BUDGET_MS)) : 8000,
       pollThrottleMs: Number.isFinite(Number(clean(env.INBOUND_POLL_THROTTLE_MS))) && clean(env.INBOUND_POLL_THROTTLE_MS) !== null ? Number(clean(env.INBOUND_POLL_THROTTLE_MS)) : 8000,
     },
     engine: {

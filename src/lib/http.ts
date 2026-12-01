@@ -1,5 +1,6 @@
 // HTTP helpers: JSON responses, CORS, and the wrapper that guarantees /api never returns HTML or a stack trace.
 
+import { LockTimeoutError } from "@/ports/store";
 import type { ApiResult } from "@/services/runs";
 
 const CORS: Record<string, string> = {
@@ -32,6 +33,7 @@ export function api<Ctx = unknown>(handler: (req: Request, ctx: Ctx) => Promise<
     try {
       return await handler(req, ctx);
     } catch (e) {
+      if (e instanceof LockTimeoutError) return errorJson(503, "BUSY", "The run is busy with another request. Please retry in a moment.");
       console.error(`[api] ${req.method} ${new URL(req.url).pathname} failed:`, e instanceof Error ? e.message : e);
       return errorJson(500, "INTERNAL", "Something went wrong on our side. The request was not completed; please try again.");
     }

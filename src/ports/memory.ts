@@ -22,7 +22,7 @@ export class MemoryStore implements Store {
   async createRun(run: Run): Promise<void> {
     this.runs.set(run.run_id, structuredClone(run));
     this.recent = [run.run_id, ...this.recent.filter((r) => r !== run.run_id)].slice(0, KEEP.runs);
-    if (!run.complete) this.active.add(run.run_id);
+    if (!run.complete || (run.resend_queue ?? []).length > 0) this.active.add(run.run_id);
     for (const inv of run.invitations) {
       const k = inviteKey(inv.invite_id);
       this.byInvite.set(k, [run.run_id, ...(this.byInvite.get(k) ?? []).filter((r) => r !== run.run_id)].slice(0, KEEP.invites));
@@ -31,7 +31,7 @@ export class MemoryStore implements Store {
 
   async saveRun(run: Run): Promise<void> {
     this.runs.set(run.run_id, structuredClone(run));
-    if (run.complete) this.active.delete(run.run_id);
+    if (run.complete && (run.resend_queue ?? []).length === 0) this.active.delete(run.run_id);
     else this.active.add(run.run_id);
   }
 

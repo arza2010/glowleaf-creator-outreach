@@ -74,6 +74,7 @@ export function newRun(runId: string, now: Date, roster: Roster, warnings: Run["
     events: [{ at: now.toISOString(), type: "upload", detail: `${invitations.length} invitations` }],
     warnings,
     pending_replies: [],
+    resend_queue: [],
     opted_out_emails: [],
     processed_message_ids: [],
     summary_sent: false,
@@ -126,14 +127,16 @@ type Interpretation =
 /** Turn the classifier's fields into one of four meanings, repairing contradictory output safely. */
 function interpret(cls: Classification, offeredFee: number): Interpretation {
   const fee = cls.fee_amount;
-  const feeIsUsable = fee !== null && Number.isFinite(fee) && fee > 0;
-  if (fee !== null && !feeIsUsable) return { kind: "unclear" }; // zero, negative or nonsense fee
+  // A fee below 1, negative, or not a number is nonsense. Anything else is rounded to a whole currency unit,
+  // because a deal is a specific whole-number fee (and the summary prints plain integers).
+  const feeIsUsable = fee !== null && Number.isFinite(fee) && fee >= 1;
+  if (fee !== null && !feeIsUsable) return { kind: "unclear" };
   switch (cls.decision) {
     case "accept":
       // A plain "yes" means yes to the fee currently on offer [B5].
-      return { kind: "accept", requested: feeIsUsable ? fee : offeredFee };
+      return { kind: "accept", requested: feeIsUsable ? Math.round(fee) : offeredFee };
     case "propose_fee":
-      return feeIsUsable ? { kind: "propose", requested: fee } : { kind: "unclear" };
+      return feeIsUsable ? { kind: "propose", requested: Math.round(fee) } : { kind: "unclear" };
     case "decline":
       // "decline" that also names a fee contradicts itself: ask rather than close the thread.
       return feeIsUsable ? { kind: "unclear" } : { kind: "decline" };
@@ -358,12 +361,21 @@ export function markOfferFailed(run: Run, inviteId: string, error: string, now: 
   return { run: replaceInvitation(run, next), actions };
 }
 
+// ---------- failed emails (not the first offer) ----------
+
+export function resendActions(run: Run, now: Date): Action[] {
+  return (run.resend_queue ?? [])
+    .filter((r) => Date.parse(r.next_attempt_at) <= now.getTime())
+    .map((r) => ({ type: "resend_email", resend_id: r.id }) as Action);
+}
+
 // ---------- timers (spec 6.1) ----------
 
 /** True if tick() would change anything. Lets the service skip locking runs with nothing to do. */
 export function hasDueWork(run: Run, now: Date, cfg: EngineConfig): boolean {
-  if (run.complete && run.pending_replies.length === 0) return false;
+  if (run.complete && run.pending_replies.length === 0 && (run.resend_queue ?? []).length === 0) return false;
   if (dueReplies(run, now).length > 0) return true;
+  if (resendActions(run, now).length > 0) return true;
   if (offerActions(run, cfg, now).length > 0) return true;
   const t = now.getTime();
   const pendingFor = new Set(run.pending_replies.map((p) => p.invite_id));

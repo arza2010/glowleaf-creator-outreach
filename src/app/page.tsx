@@ -7,8 +7,7 @@ export const dynamic = "force-dynamic";
 
 async function recentRuns(): Promise<Run[]> {
   try {
-    const res = await getServices().listRuns(10);
-    return ((res.body.runs as Run[]) ?? []).slice(0, 10);
+    return await getServices().recentRuns(10); // no timers, no mailbox: the home page must always load instantly
   } catch {
     return []; // the page must load even if the store is unreachable
   }

@@ -54,18 +54,21 @@ export class RedisStore implements Store {
     await this.r.set(`run:${run.run_id}`, JSON.stringify(run), { ex: TTL_SECONDS });
     await this.r.lpush("runs:recent", run.run_id);
     await this.r.ltrim("runs:recent", 0, KEEP.runs - 1);
-    if (!run.complete) await this.r.sadd("runs:active", run.run_id);
-    for (const inv of run.invitations) {
-      const k = inviteKey(inv.invite_id);
-      await this.r.lpush(k, run.run_id);
-      await this.r.ltrim(k, 0, KEEP.invites - 1);
-      await this.r.expire(k, TTL_SECONDS);
-    }
+    if (!run.complete || (run.resend_queue ?? []).length > 0) await this.r.sadd("runs:active", run.run_id);
+    // One round trip per invite ID, all in parallel (15 invitations should not mean 45 sequential calls).
+    await Promise.all(
+      run.invitations.map(async (inv) => {
+        const k = inviteKey(inv.invite_id);
+        await this.r.lpush(k, run.run_id);
+        await this.r.ltrim(k, 0, KEEP.invites - 1);
+        await this.r.expire(k, TTL_SECONDS);
+      }),
+    );
   }
 
   async saveRun(run: Run): Promise<void> {
     await this.r.set(`run:${run.run_id}`, JSON.stringify(run), { ex: TTL_SECONDS });
-    if (run.complete) await this.r.srem("runs:active", run.run_id);
+    if (run.complete && (run.resend_queue ?? []).length === 0) await this.r.srem("runs:active", run.run_id);
     else await this.r.sadd("runs:active", run.run_id);
   }
 

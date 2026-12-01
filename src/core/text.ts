@@ -13,6 +13,18 @@ export function normEmail(value: string): string {
   return value.trim().toLowerCase();
 }
 
+/**
+ * The address a person's mail actually comes from. Gmail delivers name+tag@gmail.com to name@gmail.com and replies come
+ * from the base address, and Gmail ignores dots in the name. Used ONLY to recognise who a reply is from, never to decide who we may email.
+ */
+export function canonicalEmail(value: string): string {
+  const [localRaw = "", domainRaw = ""] = normEmail(value).split("@");
+  const domain = domainRaw === "googlemail.com" ? "gmail.com" : domainRaw;
+  let local = localRaw.split("+")[0];
+  if (domain === "gmail.com") local = local.replace(/\./g, "");
+  return `${local}@${domain}`;
+}
+
 /** First word of a name, or null if there is no usable name. "Zoë D'Souza" -> "Zoë". */
 export function firstName(name: string | null | undefined): string | null {
   if (!name) return null;

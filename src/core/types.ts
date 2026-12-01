@@ -170,7 +170,8 @@ export interface OutboxEmail {
 export type Action =
   | { type: "email_creator"; invite_id: string; kind: CreatorEmailKind; fee: number | null }
   | { type: "email_escalation"; invite_id: string; reasons: string[]; creator_message: string }
-  | { type: "email_summary"; manager_email: string; invite_ids: string[] };
+  | { type: "email_summary"; manager_email: string; invite_ids: string[] }
+  | { type: "resend_email"; resend_id: string };
 
 // ---------- Run ----------
 
@@ -183,6 +184,19 @@ export interface PendingReply {
   attempts: number;
   next_attempt_at: string;
   last_error: string | null;
+}
+
+/** An email whose delivery failed (not the first offer, which has its own retry). Re-sent on tick, so a summary or an escalation is never lost to one SMTP hiccup. */
+export interface ResendItem {
+  id: string;
+  kind: EmailKind;
+  invite_id: string | null;
+  to: string;
+  subject: string;
+  body: string;
+  audience: "creator" | "manager";
+  attempts: number;
+  next_attempt_at: string;
 }
 
 export interface RunEvent {
@@ -200,6 +214,7 @@ export interface Run {
   events: RunEvent[];
   warnings: Problem[];
   pending_replies: PendingReply[];
+  resend_queue: ResendItem[];
   opted_out_emails: string[]; // lower-case creator emails that asked to stop; checked by the EmailPort
   processed_message_ids: string[];
   summary_sent: boolean;

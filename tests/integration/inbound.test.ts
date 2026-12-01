@@ -69,7 +69,7 @@ describe("routing an incoming email to the right invitation", () => {
     h.inbox.push({ from: "stranger@example.com", subject: "Re: [INV-001] x", text: "yes" });
     h.inbox.push({ from: "mailer-daemon@googlemail.com", subject: "Delivery Status Notification (Failure)", text: "550 manager@example.com not found" });
     h.inbox.push({ from: emailOf(1), subject: "Automatic reply: [INV-001]", text: "I am away", automated: true });
-    h.inbox.push({ from: "outreach@example.com", subject: "[INV-001] copy", text: "yes" });
+    h.inbox.push({ from: "outreach@example.com", subject: "[INV-001] copy", text: "yes", automated: true }); // a copy of our own mail (carries X-Glowleaf-Kind)
     const t = await h.tick();
     expect(t.json.inbound.handled).toBe(0);
     const run = await h.run(runId);
@@ -218,5 +218,49 @@ describe("POST /api/inbound-email webhook", () => {
     expect(bad.json.code).toBe("INVALID_REQUEST");
     const junk = await h.call(h.routes.inboundPOST, new Request("http://localhost/api/inbound-email", { method: "POST", body: "{bad" }));
     expect(junk.status).toBe(400);
+  });
+});
+
+describe("test setups with a few real inboxes (plus-aliases, Gmail dots, self-addressed)", () => {
+  it("Gmail plus-aliases: offers go to tester+1@, the reply comes from tester@, and the subject tag still finds the right invitation", async () => {
+    const hh = makeHarness({ withInbox: true });
+    // Build a roster-like run through the store: two creators sharing one real inbox via aliases.
+    const { newRun } = await import("@/core/engine");
+    const { makeCreator, makeInvRow, NOW } = await import("../helpers/builders");
+    const creators = [makeCreator({ creator_id: "C1", email: "tester+one@gmail.com" }), makeCreator({ creator_id: "C2", email: "tester+two@gmail.com" })];
+    const invitations = [makeInvRow({ invite_id: "INV-001", creator_id: "C1" }), makeInvRow({ invite_id: "INV-002", creator_id: "C2" })];
+    let run = newRun("run_alias", NOW, { creators, invitations }, []);
+    run = { ...run, invitations: run.invitations.map((i) => ({ ...i, status: "AWAITING_REPLY" as const, last_outbound_at: NOW.toISOString() })) };
+    await hh.store.createRun(run);
+
+    // A reply from the base address, tagged for INV-002 only
+    hh.inbox.push({ from: "tester@gmail.com", subject: "Re: [INV-002] Collaboration invite: Glow Serum Launch", text: "Yes!" });
+    await hh.tick();
+    const after = (await hh.store.getRun("run_alias"))!;
+    expect(after.invitations.map((i) => i.status)).toEqual(["AWAITING_REPLY", "CONFIRMED"]);
+
+    // Without a tag and with two open aliases it is ambiguous: ignored, never guessed
+    const hh2 = makeHarness({ withInbox: true });
+    await hh2.store.createRun(run);
+    hh2.inbox.push({ from: "tester@gmail.com", subject: "hello", text: "Yes!" });
+    const t = await hh2.tick();
+    expect(t.json.inbound.handled).toBe(0);
+  });
+
+  it("Gmail ignores dots and googlemail.com is gmail.com", async () => {
+    const { canonicalEmail } = await import("@/core/text");
+    expect(canonicalEmail("Te.St.er+news@GoogleMail.com")).toBe("tester@gmail.com");
+    expect(canonicalEmail("a.b@company.com")).toBe("a.b@company.com"); // dots matter outside Gmail
+    expect(canonicalEmail("a+x@company.com")).toBe("a@company.com");
+  });
+
+  it("a reply typed by the same person who owns the app's mailbox is processed (only mail carrying our header is skipped)", async () => {
+    const hh = makeHarness({ withInbox: true });
+    const up = await hh.upload("valid/01_official_sample.xlsx");
+    const run = await hh.run(up.json.run_id);
+    // creator address is riya.kapoor@example.com; pretend it is also the mailbox owner replying to us
+    hh.inbox.push({ from: "riya.kapoor@example.com", subject: "Re: [INV-001] x", text: "Yes!", in_reply_to: run.outbox[0].provider_id });
+    await hh.tick();
+    expect((await hh.run(up.json.run_id)).invitations[0].status).toBe("CONFIRMED");
   });
 });

@@ -408,6 +408,22 @@ describe("AI drafts are guarded", () => {
     expect(up.status).toBe(200);
     expect(up.json.emails_sent).toBe(12);
   });
+  it("a slow AI cannot slow an upload: after the draft budget, templates are used and the upload still answers", async () => {
+    h = makeHarness({ env: { LLM_DRAFTING: "on", LLM_DRAFT_BUDGET_MS: "150" } });
+    h.llm.draftImpl = () => new Promise<string>(() => undefined); // never answers
+    const t0 = Date.now();
+    const up = await h.upload("valid/02_campaign_12_creators.xlsx");
+    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(up.status).toBe(200);
+    expect(up.json.emails_sent).toBe(12);
+    expect((await h.run(up.json.run_id)).outbox[0].body).toContain("INR 10,000");
+  });
+  it("drafts that finish inside the budget are still used", async () => {
+    h = makeHarness({ env: { LLM_DRAFTING: "on", LLM_DRAFT_BUDGET_MS: "2000" } });
+    h.llm.draftImpl = async (i) => `We would be delighted to have you create ${i.facts.deliverables} for ${i.facts.campaign} by ${i.facts.post_deadline} at a fee of ${i.facts.fee}. Please reply with a clear yes, or the single fee you would need.`;
+    const run = await h.run((await h.upload("valid/01_official_sample.xlsx")).json.run_id);
+    expect(run.outbox[0].body).toContain("We would be delighted");
+  });
   it("drafting is skipped entirely when LLM_DRAFTING=off", async () => {
     await h.upload("valid/01_official_sample.xlsx");
     expect(h.llm.draftCalls).toHaveLength(0);
@@ -529,6 +545,19 @@ describe("test controls and ticks", () => {
     expect((await h.call(h.routes.tickGET, new Request("http://localhost/api/tick"))).status).toBe(401);
     expect((await h.call(h.routes.tickGET, new Request("http://localhost/api/tick", { headers: { authorization: "Bearer s3cret" } }))).status).toBe(200);
     expect((await h.tick()).status).toBe(200); // POST stays open
+  });
+});
+
+describe("the home page read is light", () => {
+  it("recentRuns never ticks timers or touches the mailbox", async () => {
+    h = makeHarness({ withInbox: true });
+    const up = await h.upload("valid/01_official_sample.xlsx");
+    h.inbox.failNext = new Error("mailbox must not be touched");
+    await h.clock.advance(61 * 60);
+    const runs = await h.svc.recentRuns(10);
+    expect(runs.map((r) => r.run_id)).toEqual([up.json.run_id]);
+    expect(runs[0].invitations[0].reminders_sent).toBe(0); // no lazy tick happened
+    expect(h.inbox.failNext).not.toBeNull(); // still armed: nothing polled
   });
 });
 

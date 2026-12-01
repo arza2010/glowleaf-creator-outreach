@@ -16,14 +16,15 @@ Everything else is built, tested and committed. These steps need your accounts.
    npm run eval           # 46 real reply cases; must show no invariant failures and >= 95% agreement
    ```
    If `eval` shows systematic misses, fix `prompts/classify-reply.system.md` and note it in `DECISIONS.md`. (This has not been run yet: it needs your key.)
-2. **A mailbox the app can send from and read replies in.** Use your MESA mailbox, or any Gmail if the school admin blocks App Passwords.
-   - Turn on 2-Step Verification, then create an App Password at <https://myaccount.google.com/apppasswords>.
-   - In `.env.local`: `EMAIL_MODE=live`, `MAIL_USER=you@...`, `MAIL_APP_PASSWORD=...` (spaces are fine).
+2. **A Gmail account the app can send from and read replies in.** Create a **new, dedicated Gmail** for this (recommended), or use a personal one. A school (MESA) Google Workspace account cannot be used here: App Passwords require 2-Step Verification, and the school has not enabled it.
+   - In that Gmail: turn on **2-Step Verification**, then create an **App Password** at <https://myaccount.google.com/apppasswords>. Make sure **IMAP is enabled** (Gmail Settings > Forwarding and POP/IMAP).
+   - In `.env.local`: `EMAIL_MODE=live`, `MAIL_USER=that.address@gmail.com`, `MAIL_APP_PASSWORD=...` (spaces are fine).
    - Check it, sending one test email to an address you own:
      ```bash
      npm run check:mail -- --send-to your.other@email.com
      ```
-   - Important: from now on, roster addresses receive **real** emails. Use addresses you control for your own tests.
+   - Creators will see this Gmail address as the sender, so pick a sensible name (for example `glowleaf.outreach@gmail.com`) and set `EMAIL_FROM_NAME`.
+   - From now on, roster addresses receive **real** emails. Use addresses you control for your own tests.
 3. **GitHub:** create a **public** repo and push this folder (`git remote add origin <url> && git push -u origin main`). Check `git log` has no secrets first (none were committed).
 4. **Vercel:** import the repo (deploy from the repo's default branch, not the CLI). In Project Settings, **turn off Deployment Protection / Vercel Authentication** (a login wall scores 0).
 5. **Redis:** add the **Upstash Redis** integration from the Vercel Marketplace to the project and confirm `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` / `KV_REST_API_TOKEN`) were injected. Without it, state is lost between requests.
@@ -50,7 +51,7 @@ timers (reminder, no response) run on every tick; when every invitation is close
 - **Code decides, the model only reads and writes.** Fee limits, counters, statuses and recipients come from `src/core/engine.ts`, a pure function. The model classifies a reply into a fixed JSON schema and may draft the middle paragraph of an email; it is never shown `max_fee` or `standard_fee` (only the one fee an email mentions, unlabelled).
 - **Every AI output is validated.** Classifications go through a zod schema (one repair retry). Drafts go through a guard (numbers, forbidden words, length, markdown, links) and are replaced by a deterministic template on any failure. An AI failure is never treated as "no": the reply is queued, retried, then escalated to the manager with the creator's text.
 - **Hostile replies** can only ever cause: confirm at a fee at or below the creator's maximum, or escalate.
-- **Real email both ways.** Sent through a Gmail/Workspace mailbox (SMTP). Replies are read from the same mailbox (IMAP, read-only: nothing is marked read or deleted) and matched to the right invitation by `In-Reply-To`, else by the `[INV-xxx]` subject tag plus the sender's address. Quoted history is stripped before the AI reads it. Mail from strangers, bounces and auto-responders is ignored and never answered. Every email is also recorded in the app's outbox.
+- **Real email both ways.** Sent through a Gmail/Workspace mailbox (SMTP). Replies are read from the same mailbox (IMAP, read-only: nothing is marked read or deleted) and matched to the right invitation by `In-Reply-To`, else by the `[INV-xxx]` subject tag plus the sender's address (Gmail `+tag` aliases and dots are recognised as the same inbox, so a few real inboxes can stand in for many creators). Quoted history is stripped before the AI reads it. Mail from strangers, bounces and auto-responders is ignored and never answered. Every email is also recorded in the app's outbox.
 
 ## Run locally
 
@@ -65,7 +66,7 @@ No key yet? `LLM_MODE=fake ENABLE_TEST_CONTROLS=true npm run dev` uses a keyword
 | Command | What it does |
 |---|---|
 | `npm run dev` / `build` / `start` | Next.js |
-| `npm test` | 607 unit + integration tests (memory store, fake clock, fake AI; no network, no key) |
+| `npm test` | 630 unit + integration tests (memory store, fake clock, fake AI; no network, no key) |
 | `npm run eval` | Opt-in: the real AI over `fixtures/replies/replies.json`, per-field agreement |
 | `npm run smoke -- <url>` | Full flow against a running app |
 | `npm run check:llm`, `npm run check:mail` | Verify your OpenRouter key and mailbox |
@@ -81,10 +82,12 @@ See `.env.example`. Never commit real values.
 | `OPENROUTER_API_KEY` | none | Required for the AI steps |
 | `LLM_MODEL` | `google/gemini-3.8-flash` | Any OpenRouter model with JSON output |
 | `LLM_DRAFTING` | `on` | `off` = templates only |
+| `INBOUND_POLL_BUDGET_MS` | `8000` | How long a read-triggered mailbox poll may take before it gives up |
+| `LLM_DRAFT_BUDGET_MS` | `7000` | Total time AI drafting may take per upload or reply; after that, templates are used |
 | `LLM_MODE` | `openrouter` | `fake` = local demo stand-in |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | none | Production store. Absent = in-memory (dev only) |
 | `EMAIL_MODE` | `outbox` | `live` = really send and read mail |
-| `MAIL_USER`, `MAIL_APP_PASSWORD`, `EMAIL_FROM_NAME` | none / `Glowleaf` | Gmail/Workspace mailbox |
+| `MAIL_USER`, `MAIL_APP_PASSWORD`, `EMAIL_FROM_NAME` | none / `Glowleaf` | Gmail account with an App Password |
 | `INBOUND_POLL` | `on` in live | `off` stops reading the mailbox |
 | `REMINDER_AFTER_MIN` | `30` | Minutes after the last email before the one reminder |
 | `FINAL_WAIT_AFTER_REMINDER_MIN` | `30` | Minutes after that before NO_RESPONSE |
@@ -141,3 +144,5 @@ tests/         unit, integration, opt-in eval
 - Vercel Hobby cron is daily, so timely reply reading while the app is idle needs the free pinger in step 7.
 - `POST /api/replies` and `/api/tick` are open on purpose (a script drives them); `ENABLE_TEST_CONTROLS` is a demo/assessment switch, not a security boundary.
 - Opt-out is per run (A19); there is no permanent global suppression list.
+- The run view keeps the last 500 emails, and one run is stored as a single Redis value, so rosters far beyond the brief's 12 to 15 creators (hundreds) are not what this is sized for.
+- Vercel rejects request bodies over 4.5 MB before the app sees them (with a non-JSON platform error), so files between 4.5 and 5 MB cannot get the app's own 413 message.
