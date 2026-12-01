@@ -23,7 +23,8 @@
     "demo:roster": "tsx scripts/make-demo-roster.ts",
     "demo:video": "tsx scripts/video/make.ts",
     "demo:record": "tsx scripts/video/serve.ts",
-    "demo:merge": "tsx scripts/video/merge.ts"
+    "demo:merge": "tsx scripts/video/merge.ts",
+    "demo:voice": "tsx scripts/video/voiceover.ts && tsx scripts/video/merge.ts .demo/voiceover.wav"
   },
   "dependencies": {
     "@upstash/redis": "1.41.1",
