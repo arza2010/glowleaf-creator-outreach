@@ -1,6 +1,6 @@
 # Brief and rubric, at a glance
 
-Originals are in `docs/source/`. Read those if anything here seems off.
+The original brief and assessment-format PDFs are not published in this repo (course material); keep your local copies in `docs/source/`. The input template `Glowleaf_Input_Template.xlsx` is there. Read the PDFs if anything here seems off.
 
 ## The task
 Glowleaf (DTC skincare, Mumbai) runs about 4 influencer campaigns a month, each needing 12 to 15 micro-creators. Today the brand manager emails every creator and negotiates fee by fee: about **9 days** to lock a campaign, and about **1 deal in 4** closes above the approved rate. The owner wants deals closed in **a day**, without the manager being the bottleneck.
