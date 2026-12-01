@@ -1,0 +1,185 @@
+{
+  "valid/01_official_sample.xlsx": {
+    "valid": true,
+    "error_codes": [],
+    "warning_codes": [],
+    "invitations": 1,
+    "note": "Official template. 1 creator, 1 invitation. Fee 10000, max 14000."
+  },
+  "valid/02_campaign_12_creators.xlsx": {
+    "valid": true,
+    "error_codes": [],
+    "warning_codes": [],
+    "invitations": 12,
+    "note": "A realistic campaign: 12 creators, 12 invitations, one manager, unicode + apostrophe in a name."
+  },
+  "valid/03_campaign_15_creators.xlsx": {
+    "valid": true,
+    "error_codes": [],
+    "warning_codes": [],
+    "invitations": 15,
+    "note": "Upper end of the brief (15 creators)."
+  },
+  "valid/04_two_managers.xlsx": {
+    "valid": true,
+    "error_codes": [],
+    "warning_codes": [
+      "MULTIPLE_MANAGERS"
+    ],
+    "invitations": 4,
+    "note": "Two distinct manager_email values. Each manager gets one summary with her own lines (assumption A9)."
+  },
+  "valid/05_more_creators_than_invites.xlsx": {
+    "valid": true,
+    "error_codes": [],
+    "warning_codes": [],
+    "invitations": 3,
+    "note": "Roster is bigger than the campaign. Only 3 are invited."
+  },
+  "valid/06_uninvited_creator_without_email.xlsx": {
+    "valid": true,
+    "error_codes": [],
+    "warning_codes": [
+      "CREATOR_NO_EMAIL_UNINVITED"
+    ],
+    "invitations": 3,
+    "note": "A creator with no email who is NOT invited: warning only (assumption A8)."
+  },
+  "valid/07_messy_but_valid.xlsx": {
+    "valid": true,
+    "error_codes": [],
+    "warning_codes": [],
+    "invitations": 3,
+    "note": "Sheet names/headers differ in case and padding, fees stored as text, blank rows. Normalise and accept."
+  },
+  "valid/08_creator_name_missing.xlsx": {
+    "valid": true,
+    "error_codes": [],
+    "warning_codes": [
+      "CREATOR_NAME_MISSING"
+    ],
+    "invitations": 3,
+    "note": "Missing name is only a warning: greet with 'Hi there'."
+  },
+  "invalid/missing_sheet_invitations.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "MISSING_SHEET"
+    ],
+    "note": "No Invitations sheet."
+  },
+  "invalid/missing_sheet_creators.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "MISSING_SHEET"
+    ],
+    "note": "No Creators sheet."
+  },
+  "invalid/unknown_creator.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "UNKNOWN_CREATOR"
+    ],
+    "note": "INV-003 references C999, who is not on the Creators sheet. Nothing may be sent, not even to C001/C002."
+  },
+  "invalid/creator_no_email.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "MISSING_VALUE"
+    ],
+    "note": "Invited creator C002 has no email."
+  },
+  "invalid/manager_no_email.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "MISSING_VALUE"
+    ],
+    "note": "INV-002 has no manager_email."
+  },
+  "invalid/missing_column_max_fee.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "MISSING_COLUMN"
+    ],
+    "note": "Creators sheet has no max_fee column."
+  },
+  "invalid/empty_invitations.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "EMPTY_INVITATIONS"
+    ],
+    "note": "Invitations sheet has headers but no rows."
+  },
+  "invalid/duplicate_invite_id.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "DUPLICATE_INVITE_ID"
+    ],
+    "note": ""
+  },
+  "invalid/duplicate_creator_id.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "DUPLICATE_CREATOR_ID"
+    ],
+    "note": ""
+  },
+  "invalid/invalid_fee_text.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "INVALID_FEE"
+    ],
+    "note": ""
+  },
+  "invalid/max_below_standard.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "MAX_BELOW_STANDARD"
+    ],
+    "note": ""
+  },
+  "invalid/bad_creator_email_format.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "INVALID_EMAIL"
+    ],
+    "note": ""
+  },
+  "invalid/bad_manager_email_format.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "INVALID_EMAIL"
+    ],
+    "note": ""
+  },
+  "invalid/invalid_deadline.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "INVALID_DATE"
+    ],
+    "note": ""
+  },
+  "invalid/multiple_problems.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "MISSING_VALUE",
+      "INVALID_FEE",
+      "UNKNOWN_CREATOR"
+    ],
+    "note": "Report ALL problems in one response, not just the first. Expect: manager_email blank (INV-001), creator C002 no email, C003 invalid fee, C777 unknown."
+  },
+  "invalid/not_really_excel.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "NOT_AN_EXCEL_FILE"
+    ],
+    "note": ""
+  },
+  "invalid/zero_bytes.xlsx": {
+    "valid": false,
+    "error_codes": [
+      "EMPTY_FILE"
+    ],
+    "note": ""
+  }
+}

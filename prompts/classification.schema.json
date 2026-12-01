@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ReplyClassification",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["decision", "fee_amount", "asks_exclusivity", "asks_ad_reuse", "other_ask", "opt_out", "is_auto_reply", "reasoning_short"],
+  "properties": {
+    "decision": {
+      "type": "string",
+      "enum": ["accept", "propose_fee", "decline", "unclear"],
+      "description": "accept = clearly agrees to the fee currently on offer with no new number. propose_fee = names one specific fee they would do it for (may equal the offered fee). decline = clearly not interested and names no fee. unclear = anything else."
+    },
+    "fee_amount": {
+      "type": ["number", "null"],
+      "description": "The single specific fee the creator names, as a plain number in whole currency units (12k -> 12000, 1.2 lakh -> 120000, 12,500 -> 12500). null if no single clear fee."
+    },
+    "asks_exclusivity": { "type": "boolean" },
+    "asks_ad_reuse": { "type": "boolean" },
+    "other_ask": {
+      "type": ["string", "null"],
+      "description": "Short description (max 12 words) of any other request or condition beyond agreeing a fee: deadline change, free products, changed deliverables, payment terms, legal terms, delivery date conditions. null if none."
+    },
+    "opt_out": { "type": "boolean", "description": "True if the creator asks not to be emailed/contacted again." },
+    "is_auto_reply": { "type": "boolean", "description": "True for out-of-office, delivery-failure or other automated messages." },
+    "reasoning_short": { "type": "string", "maxLength": 240 }
+  }
+}
