@@ -33,7 +33,7 @@ import { extractInviteTags, stripQuotedReply } from "@/core/inbound";
 import { parseRoster } from "@/core/roster";
 import { formatEscalation, formatRejectionNotice, formatSummary, SUMMARY_SUBJECT } from "@/core/summary";
 import { assembleEmail, draftFacts, type EmailFacts } from "@/core/templates";
-import { canonicalEmail, normEmail, truncate } from "@/core/text";
+import { canonicalEmail, truncate } from "@/core/text";
 import { validateRoster } from "@/core/validate";
 import {
   isTerminal,
