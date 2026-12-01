@@ -116,3 +116,11 @@ Noted: the classifier receives `offered_fee` (the standard fee at first, the max
 - `npm run oauth:google` does the one-time consent (loopback redirect on 127.0.0.1:53682, Desktop-app client) and writes `GOOGLE_REFRESH_TOKEN` into `.env.local` without printing it. `/api/health` reports `mail_auth`.
 - Caveat documented in README: an External app in Testing mode has refresh tokens that expire after 7 days. Internal apps (Workspace) do not.
 - Unit-tested against a scripted fetch only; the real Google calls have not been run.
+
+## First real end-to-end run with live services (2026-12-01)
+Local app in live mode: Upstash Redis, `google/gemini-3.8-flash` via OpenRouter, mailbox login by App Password (SMTP + IMAP). The owner's MESA account became usable once 2-Step Verification was switched on.
+- `check:mail`: SMTP and IMAP login OK, one test email sent.
+- Uploaded a copy of the official sample with the owner's address as creator and manager: real offer delivered (`[INV-001] Collaboration invite: Glow Serum Launch`, INR 10,000).
+- The owner replied by email. One poll read the mailbox, matched the reply to the invitation, classified it (`accept`), confirmed at the standard fee (10000), sent `[INV-001] Confirmed: Glow Serum Launch`, then sent the single summary with subject `Creator outreach summary` and body exactly `INV-001 | CONFIRMED | 10000`; the run was `complete`, `summary_sent`, no errors, empty resend queue.
+- The app also saw copies of its own outgoing mail in the INBOX (creator = mailbox owner in this test) and correctly skipped them via the `X-Glowleaf-Kind` header.
+- Observation: the earlier `check:mail` test email (sent from the same address as the creator, no `[INV-]` tag) was routed to the sole open invitation by the sender-only fallback and produced one clarification email. That is the designed fallback (a creator mailing about nothing else still gets asked to clarify once), but it means unrelated mail from a creator with exactly one open invitation counts as a reply.
