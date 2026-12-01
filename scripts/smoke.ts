@@ -3,9 +3,15 @@
 //   npm run smoke -- http://localhost:3000
 // Uploads the official sample, replies, ticks, checks the exact summary, then proves bad input is handled.
 // Needs: the AI working (OpenRouter key set, or LLM_MODE=fake locally) and ENABLE_TEST_CONTROLS=true for the clock check.
+//
+// LIVE MAIL: the fixture rosters use placeholder @example.com addresses, which bounce. Against an app that really sends mail
+// this script therefore refuses to run unless you give it an address you own:
+//   SMOKE_EMAIL=you@gmail.com npm run smoke -- https://your-app.vercel.app
+// Every creator and manager address is then rewritten to a +alias of it (you+c2@gmail.com), which delivers and never bounces.
 
 import fs from "node:fs";
 import path from "node:path";
+import ExcelJS from "exceljs";
 
 const base = (process.argv[2] ?? "http://localhost:3000").replace(/\/+$/, "");
 const root = path.resolve(__dirname, "..");
@@ -34,9 +40,35 @@ async function call(method: string, url: string, init: RequestInit = {}) {
   return { status: res.status, json, text, type: res.headers.get("content-type") ?? "" };
 }
 
+const safeEmail = process.env.SMOKE_EMAIL?.trim() || null;
+
+/** The fixture file as bytes; with SMOKE_EMAIL, every creator and manager address becomes a +alias of that inbox. */
+async function rosterBytes(file: string): Promise<Uint8Array> {
+  const bytes = fs.readFileSync(path.join(root, "fixtures/rosters", file));
+  if (!safeEmail) return new Uint8Array(bytes);
+  const [local, domain] = safeEmail.split("@");
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(bytes as unknown as ExcelJS.Buffer);
+  const rewrite = (sheetName: string, header: string, make: (row: number) => string) => {
+    const ws = wb.worksheets.find((w) => w.name.trim().toLowerCase() === sheetName);
+    if (!ws) return;
+    let col = 0;
+    ws.getRow(1).eachCell((cell, n) => {
+      if (String(cell.value ?? "").trim().toLowerCase() === header) col = n;
+    });
+    if (!col) return;
+    ws.eachRow((row, n) => {
+      if (n > 1 && row.getCell(col).value) row.getCell(col).value = make(n);
+    });
+  };
+  rewrite("creators", "email", (n) => `${local}+c${n}@${domain}`);
+  rewrite("invitations", "manager_email", () => `${local}+mgr@${domain}`);
+  return new Uint8Array(await wb.xlsx.writeBuffer());
+}
+
 async function upload(file: string) {
   const form = new FormData();
-  form.append("file", new Blob([fs.readFileSync(path.join(root, "fixtures/rosters", file))]), path.basename(file));
+  form.append("file", new Blob([(await rosterBytes(file)) as BlobPart]), path.basename(file));
   return call("POST", "/api/upload", { body: form });
 }
 
@@ -53,6 +85,12 @@ async function main() {
   console.log(`        store=${health.json?.store} email=${health.json?.email_mode} inbound=${health.json?.inbound} llm=${health.json?.llm} test_controls=${health.json?.test_controls}`);
   for (const w of health.json?.warnings ?? []) console.log(`        WARNING: ${w}`);
   check("AI is available (llm is configured)", health.json?.llm === "configured" || health.json?.llm === "fake", `llm=${health.json?.llm}: set OPENROUTER_API_KEY`);
+  if (health.json?.email_mode === "live" && !safeEmail) {
+    console.log("\nSTOPPED: this app sends REAL email, and the fixture rosters use placeholder @example.com addresses that bounce.");
+    console.log("Run again with an inbox you own, for example:\n  SMOKE_EMAIL=you@gmail.com npm run smoke -- " + base + "\n(addresses become you+c2@gmail.com etc., which deliver and never bounce)");
+    process.exit(2);
+  }
+  if (health.json?.email_mode === "live") console.log(`        live mail: all roster addresses rewritten to +aliases of ${safeEmail}`);
 
   console.log("\nOfficial sample, one full flow");
   const up = await upload("valid/01_official_sample.xlsx");
