@@ -19,3 +19,4 @@ out/
 
 # Course PDFs stay on disk only; they are not published with the repo
 docs/source/*.pdf
+.env*

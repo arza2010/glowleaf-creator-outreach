@@ -35,6 +35,13 @@ describe("loadConfig", () => {
     expect(loadConfig({ REMINDER_AFTER_MIN: "2", FINAL_WAIT_AFTER_REMINDER_MIN: "3" }).engine).toMatchObject({ reminderAfterMs: 120_000, finalWaitAfterReminderMs: 180_000 });
     expect(loadConfig({ REMINDER_AFTER_MIN: "abc" }).engine.reminderAfterMs).toBe(30 * 60_000);
   });
+  it("strips quotes that were pasted around a value", () => {
+    const c = loadConfig({ UPSTASH_REDIS_REST_URL: '"https://x.upstash.io"', UPSTASH_REDIS_REST_TOKEN: "'tok'", OPENROUTER_API_KEY: ' "sk-or-x" ', MAIL_USER: '"me@gmail.com"' });
+    expect(c.redis).toEqual({ url: "https://x.upstash.io", token: "tok" });
+    expect(c.llm.apiKey).toBe("sk-or-x");
+    expect(c.email.user).toBe("me@gmail.com");
+    expect(loadConfig({ UPSTASH_REDIS_REST_URL: '"', OPENROUTER_API_KEY: '""' }).llm.apiKey).toBeNull(); // a lone or empty pair means unset
+  });
   it("accepts the Vercel Upstash integration's variable names", () => {
     expect(loadConfig({ KV_REST_API_URL: "https://x", KV_REST_API_TOKEN: "t" }).redis).toEqual({ url: "https://x", token: "t" });
     expect(loadConfig({ UPSTASH_REDIS_REST_URL: "https://y", UPSTASH_REDIS_REST_TOKEN: "u" }).redis).toEqual({ url: "https://y", token: "u" });

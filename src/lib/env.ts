@@ -44,7 +44,9 @@ export interface AppConfig {
 type Env = Record<string, string | undefined>;
 
 const clean = (v: string | undefined): string | null => {
-  const t = (v ?? "").trim();
+  let t = (v ?? "").trim();
+  // A value pasted with its quotes ("https://...") is a common mistake in dashboards and .env files: strip one matching pair.
+  if (t.length >= 2 && ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'")))) t = t.slice(1, -1).trim();
   return t === "" ? null : t;
 };
 
