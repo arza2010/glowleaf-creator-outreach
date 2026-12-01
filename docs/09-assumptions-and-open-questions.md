@@ -22,6 +22,9 @@ The brief leaves these open. Each was decided so the build is unblocked. **Confi
 | A16 | Auto-replies (out of office) do not count as replies: no state change. | Otherwise OOO would trigger "unclear" then "no" | | no |
 | A17 | `ENABLE_TEST_CONTROLS=true` on the deployed app so time can be advanced and replies simulated. | The script and the demo cannot wait an hour | | no |
 | A18 | Blank `campaign`, `deliverables`, `post_deadline` on an invitation are errors (file incomplete). Blank `niche` and `name` are fine (name → warning). | An offer without deliverables or a date makes no sense | A hidden "valid" case with a blank deliverables cell | ask |
+| A19 | Opt-out scope is the **run**: the creator is never emailed again for any invitation in that run. A new upload (a new campaign) starts fresh. | Test scripts re-upload the same roster many times; a permanent global suppression list would silently stop offers going out | A marker who re-uploads a creator who opted out earlier and expects silence (then add a global suppression list) | ask |
+| A20 | Email is real: sent through a Gmail/Workspace mailbox over SMTP, replies read back over IMAP and routed to the right run and invitation (owner instruction, supersedes A2's "outbox default"). Every email is still recorded in the app outbox. | Owner: the marker uploads real addresses and replies by email | Mailbox admin blocks App Passwords | no |
+| A21 | The AI runs through OpenRouter (`anthropic/claude-sonnet-5.5`), not the Anthropic API directly. | Owner has an OpenRouter key only | | no |
 
 ## Open questions for the course team (send if there is a channel)
 1. How will the script submit the roster: a form upload on the page, or an HTTP request to a specific URL?

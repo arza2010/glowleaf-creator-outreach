@@ -22,3 +22,13 @@ The owner said the grading script uploads rosters containing **real email addres
 - Blank fee on an uninvited creator is still `MISSING_VALUE` (spec 3.2 lists fees as required on every creator row).
 - Fees may be decimals; `formatPlain` prints integers without a decimal point.
 - vitest config is `.mts` (Vite's native config loader warned about CJS).
+
+## Phase 2: engine, templates, summary, draft guard (done)
+- `decide()` follows spec 6 line by line. Added safe repairs for contradictory classifier output: `decline` that also names a fee, or a zero/negative/non-finite fee, is treated as **unclear** (ask once) rather than closing the thread or confirming. Never silently a "no".
+- Plain `accept` with a fee uses that fee; plain `accept` with no fee confirms the fee currently on offer (so after a counter it is the max, never the standard fee).
+- Timers: the NO_RESPONSE wait counts from the **latest** email we sent (max of `reminder_at`, `last_outbound_at`), not only the reminder. Same as spec in the normal case; stops a clarification sent after the reminder from being cut short.
+- Tick sends the reminder at `now` and the final wait runs from then, so a single big time jump gives reminder first, NO_RESPONSE on the next tick. Matches the UI buttons (+35 then +65 minutes).
+- Opt-out is tracked per run in `opted_out_emails` as well as per invitation, so a creator invited twice in one run is not emailed after opting out on one. Scope is the run (assumption A19 in docs/09).
+- Draft guard extras beyond the spec's list: also blocks `cap`, `ceiling`, `limit`, `negotiable`, free-form money (k, lakh, rupee signs), emoji, own greeting/sign-off, links, and requires the exact fee string for fee kinds. Numbers inside the campaign name are allowed (the creator already sees them).
+- The drafting model sees one fee string (`INR 14,000`) with no label, never the words max or standard. For `counter_at_max` that string is the max's value, which is unavoidable and is exactly what the creator is told. The AI never sees the standard fee on a counter, nor `max_fee` as a field.
+- Mutation-checked: loosening the fee limit or the opt-out guard makes the tests fail.
