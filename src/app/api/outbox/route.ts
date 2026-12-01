@@ -1,5 +1,5 @@
 import { getServices } from "@/lib/container";
-import { api, preflight, sendResult } from "@/lib/http";
+import { api, preflight, sendResult, methodsExcept } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -10,3 +10,4 @@ export const GET = api(async (req: Request) => {
   return sendResult(await getServices().mailLog(Number.isFinite(limit) ? limit : 100));
 });
 export const OPTIONS = () => preflight();
+export const { POST, PUT, PATCH, DELETE } = methodsExcept(["GET"]);

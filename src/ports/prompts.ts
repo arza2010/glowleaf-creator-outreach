@@ -8,15 +8,8 @@ const cache = new Map<string, string>();
 export function loadPrompt(file: string): string {
   const hit = cache.get(file);
   if (hit !== undefined) return hit;
-  const candidates = [path.join(process.cwd(), "prompts", file), path.join(__dirname, "../../prompts", file)];
-  for (const p of candidates) {
-    try {
-      const text = fs.readFileSync(p, "utf8");
-      cache.set(file, text);
-      return text;
-    } catch {
-      /* try the next location */
-    }
-  }
-  throw new Error(`Prompt file not found: prompts/${file}`);
+  // Statically scoped to the prompts folder so the bundler traces only that folder.
+  const text = fs.readFileSync(path.join(process.cwd(), "prompts", file), "utf8");
+  cache.set(file, text);
+  return text;
 }

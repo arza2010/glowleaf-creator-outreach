@@ -52,3 +52,9 @@ The owner said the grading script uploads rosters containing **real email addres
 - Failed first offers are retried on tick, spaced 60 s apart (`offerRetryDelayMs`) so that reading a page cannot burn the attempts; after 3 failures: `ESCALATED` with `delivery_failed`.
 - Found and fixed while testing: Message-ID indexing and the global mail log were designed but not wired into the send path; the exact `In-Reply-To` routing now works (tests cover two runs with the same invite IDs).
 - Real-time race noted, accepted: a reply that arrives after a reminder was already due can be preceded by that reminder (the lazy tick runs first). At most one reminder is ever sent.
+
+## Phase 5: UI (done)
+- Pages: `/` (upload form with plain-English errors and row numbers, last 10 runs), `/runs/[runId]` (status badges, counters, outbox with expandable bodies, events timeline, auto-refresh every 6 s while open, test controls only when `ENABLE_TEST_CONTROLS=true`), `/docs` (curl examples, exact strings), `not-found`. Light and dark themes, usable at phone width. Server components read through the same services as the API, so a view also runs the lazy tick and mailbox poll.
+- Verified in a browser: home loads with no console errors; uploaded a roster, simulated a reply from the UI (INV-001 -> CONFIRMED, confirmation in the outbox), docs page readable on a phone-width viewport. The bad-file upload path was verified over HTTP and in tests, not by clicking the file chooser.
+- Found by hitting the live server and fixed: unknown `/api/*` paths returned Next's HTML 404 and wrong methods an empty 405. Added a JSON catch-all (`/api/[[...path]]`) and JSON 405s on every route, with a test.
+- The Turbopack "whole project traced" warning came from a second fallback path in the prompt loader; it now reads only `process.cwd()/prompts/...`, and the build output was checked to confirm all three prompt files are traced into the API routes.

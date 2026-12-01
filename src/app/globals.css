@@ -1,0 +1,108 @@
+:root {
+  --bg: #fbfaf7;
+  --panel: #ffffff;
+  --text: #1f2a24;
+  --muted: #66716a;
+  --line: #e4e2da;
+  --brand: #2f6f5a;
+  --brand-ink: #ffffff;
+  --warn: #9a5b00;
+  --warn-bg: #fff3dc;
+  --bad: #a3261f;
+  --bad-bg: #fde8e6;
+  --good: #1d6b3c;
+  --good-bg: #e2f4e8;
+  --info: #25508a;
+  --info-bg: #e5eefb;
+  --grey-bg: #eceae3;
+  --code-bg: #f2f0ea;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131815;
+    --panel: #1b221e;
+    --text: #e9efe9;
+    --muted: #9aa69f;
+    --line: #2e3832;
+    --brand: #5cb596;
+    --brand-ink: #0c1410;
+    --warn: #f0b95a;
+    --warn-bg: #3a2c10;
+    --bad: #f29a93;
+    --bad-bg: #3b1c19;
+    --good: #7fd6a0;
+    --good-bg: #16301f;
+    --info: #8db6f2;
+    --info-bg: #17263d;
+    --grey-bg: #262d28;
+    --code-bg: #20271f;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+a { color: var(--brand); }
+header.site {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+header.site .inner, main { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+header.site .inner { display: flex; gap: 20px; align-items: center; height: 56px; }
+header.site .logo { font-weight: 700; letter-spacing: 0.2px; color: var(--text); text-decoration: none; }
+header.site nav { display: flex; gap: 16px; margin-left: auto; }
+header.site nav a { color: var(--muted); text-decoration: none; }
+header.site nav a:hover { color: var(--text); }
+main { padding-top: 24px; padding-bottom: 64px; }
+h1 { font-size: 1.6rem; margin: 0 0 8px; }
+h2 { font-size: 1.15rem; margin: 28px 0 10px; }
+p.lead { color: var(--muted); margin: 0 0 20px; max-width: 70ch; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+button, .btn {
+  font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--brand);
+  background: var(--brand); color: var(--brand-ink); padding: 8px 14px; text-decoration: none; display: inline-block;
+}
+button.secondary, .btn.secondary { background: transparent; color: var(--brand); }
+button:disabled { opacity: 0.55; cursor: default; }
+input[type="text"], input[type="file"], select, textarea {
+  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; max-width: 100%;
+}
+textarea { width: 100%; min-height: 80px; }
+label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 4px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.94rem; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.4px; }
+.table-wrap { overflow-x: auto; }
+.badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; background: var(--grey-bg); color: var(--text); }
+.badge.CONFIRMED { background: var(--good-bg); color: var(--good); }
+.badge.DECLINED { background: var(--bad-bg); color: var(--bad); }
+.badge.ESCALATED { background: var(--warn-bg); color: var(--warn); }
+.badge.AWAITING_REPLY, .badge.PENDING_SEND { background: var(--info-bg); color: var(--info); }
+.badge.NO_RESPONSE { background: var(--grey-bg); color: var(--muted); }
+.muted { color: var(--muted); }
+.small { font-size: 0.85rem; }
+.alert { border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+.alert.bad { background: var(--bad-bg); color: var(--bad); }
+.alert.good { background: var(--good-bg); color: var(--good); }
+.alert.warn { background: var(--warn-bg); color: var(--warn); }
+ul.errors { margin: 8px 0 0; padding-left: 20px; }
+ul.errors li { margin-bottom: 6px; }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.86rem; }
+pre { background: var(--code-bg); border-radius: 8px; padding: 12px; overflow-x: auto; margin: 8px 0; white-space: pre-wrap; word-break: break-word; }
+code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+pre code { background: none; padding: 0; }
+details.mail { border-top: 1px solid var(--line); padding: 8px 0; }
+details.mail summary { cursor: pointer; }
+details.mail pre { margin-top: 8px; }
+.timeline { list-style: none; padding: 0; margin: 0; max-height: 360px; overflow: auto; }
+.timeline li { padding: 4px 0; border-bottom: 1px dashed var(--line); font-size: 0.9rem; }
+.stats { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0 0; }
+@media (max-width: 640px) {
+  header.site .inner { height: auto; padding-top: 10px; padding-bottom: 10px; flex-wrap: wrap; }
+  header.site nav { margin-left: 0; }
+}

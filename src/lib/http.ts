@@ -53,3 +53,15 @@ export async function readJson(req: Request, maxBytes = 1_000_000): Promise<unkn
 }
 
 export class PayloadTooLarge extends Error {}
+
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+
+/** JSON 405 handlers for every method an endpoint does not support, so a wrong method never returns an empty or HTML page. */
+export function methodsExcept(allowed: string[]): Record<(typeof METHODS)[number], () => Promise<Response>> {
+  const handler = async () => {
+    const res = errorJson(405, "METHOD_NOT_ALLOWED", `This endpoint supports ${allowed.join(" and ")}.`);
+    res.headers.set("Allow", [...allowed, "OPTIONS"].join(", "));
+    return res;
+  };
+  return { GET: handler, POST: handler, PUT: handler, PATCH: handler, DELETE: handler };
+}

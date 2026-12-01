@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "glowleaf-dev-demo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "LLM_MODE=fake ENABLE_TEST_CONTROLS=true npm run dev -- --port 3100"],
+      "port": 3100
+    }
+  ]
+}

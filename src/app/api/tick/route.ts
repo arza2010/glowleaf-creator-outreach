@@ -1,5 +1,5 @@
 import { getServices } from "@/lib/container";
-import { api, errorJson, preflight, readJson, sendResult } from "@/lib/http";
+import { api, errorJson, preflight, readJson, sendResult, methodsExcept } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -38,3 +38,4 @@ export const GET = api(async (req: Request) => {
 });
 
 export const OPTIONS = () => preflight();
+export const { PUT, PATCH, DELETE } = methodsExcept(["GET", "POST"]);

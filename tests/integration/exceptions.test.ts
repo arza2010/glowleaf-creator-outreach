@@ -584,3 +584,25 @@ describe("no route ever returns HTML or a stack trace", () => {
 });
 
 void ({} as Run);
+
+describe("unknown paths and wrong methods are JSON, never HTML or empty", () => {
+  it("catch-all 404 and per-route 405", async () => {
+    const catchAll = await import("@/app/api/[[...path]]/route");
+    for (const method of ["GET", "POST", "PUT", "DELETE"] as const) {
+      const r = await h.call((catchAll as any)[method], new Request("http://localhost/api/nope/at/all", { method }));
+      expect(r.status).toBe(404);
+      expect(r.json).toMatchObject({ status: "error", code: "NOT_FOUND" });
+      expect(r.res.headers.get("content-type")).toContain("application/json");
+    }
+    const upload = await import("@/app/api/upload/route");
+    const health = await import("@/app/api/health/route");
+    const runs = await import("@/app/api/runs/route");
+    for (const [mod, method, allow] of [[upload, "GET", "POST"], [upload, "DELETE", "POST"], [health, "POST", "GET"], [runs, "PUT", "GET"]] as const) {
+      const r = await h.call((mod as any)[method], new Request("http://localhost/api/x", { method }));
+      expect(r.status, `${method}`).toBe(405);
+      expect(r.json.code).toBe("METHOD_NOT_ALLOWED");
+      expect(r.res.headers.get("allow")).toContain(allow);
+      expect(r.res.headers.get("content-type")).toContain("application/json");
+    }
+  });
+});
