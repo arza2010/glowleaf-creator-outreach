@@ -61,7 +61,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     llm: {
       mode: clean(env.LLM_MODE)?.toLowerCase() === "fake" ? "fake" : "openrouter",
       apiKey: clean(env.OPENROUTER_API_KEY),
-      model: clean(env.LLM_MODEL) ?? "anthropic/claude-sonnet-5.5",
+      model: clean(env.LLM_MODEL) ?? "google/gemini-3.8-flash",
       baseUrl: (clean(env.OPENROUTER_BASE_URL) ?? "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
       drafting: clean(env.LLM_DRAFTING)?.toLowerCase() !== "off",
       classifyTimeoutMs: 15_000,

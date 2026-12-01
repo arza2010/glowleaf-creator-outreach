@@ -7,7 +7,7 @@ describe("loadConfig", () => {
     expect(c.email.mode).toBe("outbox");
     expect(c.redis).toBeNull();
     expect(c.testControls).toBe(false);
-    expect(c.llm.model).toBe("anthropic/claude-sonnet-5.5");
+    expect(c.llm.model).toBe("google/gemini-3.8-flash");
     expect(c.llm.drafting).toBe(true);
     expect(c.engine.reminderAfterMs).toBe(30 * 60_000);
     expect(c.brand).toEqual({ brand: "Glowleaf", signoff: "Team Glowleaf", currency: "INR" });

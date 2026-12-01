@@ -71,3 +71,9 @@ The owner said the grading script uploads rosters containing **real email addres
 - Local production build + `npm run smoke`: 26/26. All 17 invalid fixtures over real HTTP: 422, expected codes, `emails_sent: 0`, no creator email recorded, `/api/health` ok afterwards.
 - Secrets: no env files tracked, no key-shaped strings in the tree or in git history, `.env.example` values are empty.
 - NOT run (needs the owner's accounts): `npm run eval` against the real model, `npm run check:mail`, any live email, Vercel/Upstash deployment, the smoke test against the deployed URL, logged-out check, demo video.
+
+## Model change: Gemini via OpenRouter (owner's key is a Gemini OpenRouter key)
+- Default `LLM_MODEL` is now `google/gemini-3.8-flash` (OpenRouter public model list, checked 2026-12-01: supports `response_format`, structured outputs and reasoning; ~$0.83 / $4.13 per million tokens in/out). Alternatives on the same key if it is cheaper or faster to prefer: `google/gemini-3.5-flash-lite`, `google/gemini-2.5-flash`.
+- Gemini models think before answering and that counts against `max_tokens`, so classify now has a 2000-token budget (draft 1500) and asks for `reasoning: {effort: "low"}`.
+- The adapter steps down on any 400/422 from the provider: level 0 strict JSON schema + low reasoning, level 1 plain JSON mode, level 2 nothing extra (the prompt plus zod validation still hold). The level is remembered for the process. Covered by unit tests on a scripted fetch; the live behaviour on Gemini is still unverified until `npm run check:llm` / `npm run eval` are run with the key.
+- Earlier entries mentioning `anthropic/claude-sonnet-5.5` describe the original default.

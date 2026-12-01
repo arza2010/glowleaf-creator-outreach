@@ -33,7 +33,7 @@ describe("classify", () => {
     expect(calls).toHaveLength(1);
     const { url, body } = calls[0];
     expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
-    expect(body.model).toBe("anthropic/claude-sonnet-5.5");
+    expect(body.model).toBe("google/gemini-3.8-flash");
     expect(body.temperature).toBe(0);
     expect(body.response_format.type).toBe("json_schema");
     expect(body.messages[0].role).toBe("system");
@@ -106,6 +106,22 @@ describe("classify", () => {
     await expect(n.llm.classify({ reply: "x", offered_fee: 1 })).rejects.toMatchObject({ kind: "invalid" });
   });
 
+  it("asks for low reasoning effort and a generous token budget (thinking models spend tokens before answering)", async () => {
+    const { llm, calls } = make([reply(JSON.stringify(GOOD))]);
+    await llm.classify({ reply: "x", offered_fee: 1 });
+    expect(calls[0].body.reasoning).toEqual({ effort: "low" });
+    expect(calls[0].body.max_tokens).toBeGreaterThanOrEqual(1500);
+  });
+
+  it("steps down level by level on any 400, dropping reasoning and the schema, and then stops", async () => {
+    const { llm, calls } = make([new Response('{"error":"Invalid argument"}', { status: 400 }), new Response('{"error":"Invalid argument"}', { status: 400 }), reply(JSON.stringify(GOOD))]);
+    expect((await llm.classify({ reply: "x", offered_fee: 1 })).decision).toBe("propose_fee");
+    expect(calls.map((c) => [c.body.response_format?.type ?? null, c.body.reasoning ? "reasoning" : null])).toEqual([["json_schema", "reasoning"], ["json_object", null], [null, null]]);
+    const dead = make([new Response("bad", { status: 400 }), new Response("bad", { status: 400 }), new Response("bad", { status: 400 })]);
+    await expect(dead.llm.classify({ reply: "x", offered_fee: 1 })).rejects.toMatchObject({ kind: "http", status: 400 });
+    expect(dead.calls).toHaveLength(3);
+  });
+
   it("falls back to plain JSON mode when the provider rejects the strict schema", async () => {
     const { llm, calls } = make([new Response('{"error":"Unsupported response_format json_schema"}', { status: 400 }), reply(JSON.stringify(GOOD)), reply(JSON.stringify(GOOD))]);
     await llm.classify({ reply: "x", offered_fee: 1 });
@@ -113,6 +129,7 @@ describe("classify", () => {
     expect(calls[1].body.response_format.type).toBe("json_object");
     await llm.classify({ reply: "y", offered_fee: 1 }); // remembers
     expect(calls[2].body.response_format.type).toBe("json_object");
+    expect(calls[2].body.reasoning).toBeUndefined();
   });
 
   it("without an API key it fails fast with not_configured", async () => {

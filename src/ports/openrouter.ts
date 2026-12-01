@@ -53,7 +53,8 @@ function strictSchema(json: unknown): unknown {
 
 export class OpenRouterLLM implements LLMPort {
   readonly mode = "openrouter" as const;
-  private useSchema = true;
+  /** 0 = strict JSON schema + low reasoning effort, 1 = plain JSON mode, 2 = no extras. Steps down if the provider answers 400/422. */
+  private level = 0;
 
   constructor(
     private readonly cfg: AppConfig["llm"],
@@ -73,7 +74,7 @@ export class OpenRouterLLM implements LLMPort {
     ];
     let lastProblem = "";
     for (let attempt = 0; attempt < 2; attempt++) {
-      const content = await this.chat(messages, { temperature: 0, maxTokens: 400, timeoutMs: this.cfg.classifyTimeoutMs, schema });
+      const content = await this.chat(messages, { temperature: 0, maxTokens: 2000, timeoutMs: this.cfg.classifyTimeoutMs, schema });
       try {
         const parsed = parseClassification(extractJson(content));
         if (parsed.ok) return parsed.value;
@@ -98,7 +99,7 @@ export class OpenRouterLLM implements LLMPort {
         { role: "system", content: loadPrompt("draft-email.system.md") },
         { role: "user", content: JSON.stringify(input.facts) },
       ],
-      { temperature: 0.3, maxTokens: 400, timeoutMs: this.cfg.draftTimeoutMs, schema: null },
+      { temperature: 0.3, maxTokens: 1500, timeoutMs: this.cfg.draftTimeoutMs, schema: null },
     );
     return content.trim().replace(/^```(?:\w+)?\s*|\s*```$/g, "").trim();
   }
@@ -130,9 +131,11 @@ export class OpenRouterLLM implements LLMPort {
       temperature: o.temperature,
       max_tokens: o.maxTokens,
     };
-    if (o.schema && this.useSchema) {
+    // Thinking models (Gemini) spend part of max_tokens on reasoning, so keep it low and the budget generous.
+    if (this.level === 0) body.reasoning = { effort: "low" };
+    if (o.schema && this.level === 0) {
       body.response_format = { type: "json_schema", json_schema: { name: "reply_classification", strict: true, schema: o.schema } };
-    } else if (o.schema) {
+    } else if (o.schema && this.level === 1) {
       body.response_format = { type: "json_object" };
     }
     let res: Response;
@@ -155,9 +158,9 @@ export class OpenRouterLLM implements LLMPort {
     try {
       const text = await res.text();
       if (!res.ok) {
-        // Some providers reject strict schemas: fall back to plain JSON mode once, then continue.
-        if ((res.status === 400 || res.status === 422) && o.schema && this.useSchema && /response_format|schema|structured/i.test(text)) {
-          this.useSchema = false;
+        // The provider rejected one of the optional parameters: step down one level and try again.
+        if ((res.status === 400 || res.status === 422) && this.level < 2) {
+          this.level++;
           clearTimeout(timer);
           return await this.once(messages, o);
         }

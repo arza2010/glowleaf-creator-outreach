@@ -79,7 +79,7 @@ See `.env.example`. Never commit real values.
 | Variable | Default | Notes |
 |---|---|---|
 | `OPENROUTER_API_KEY` | none | Required for the AI steps |
-| `LLM_MODEL` | `anthropic/claude-sonnet-5.5` | Any OpenRouter model with JSON output |
+| `LLM_MODEL` | `google/gemini-3.8-flash` | Any OpenRouter model with JSON output |
 | `LLM_DRAFTING` | `on` | `off` = templates only |
 | `LLM_MODE` | `openrouter` | `fake` = local demo stand-in |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | none | Production store. Absent = in-memory (dev only) |
