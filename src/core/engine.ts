@@ -311,10 +311,23 @@ export function failPending(run: Run, id: string, error: string, now: Date, cfg:
 
 // ---------- first offer delivery ----------
 
-/** Offer emails still to be sent (new run, or earlier delivery failed). */
-export function offerActions(run: Run, cfg: EngineConfig): Action[] {
+/** Has a failed first offer waited long enough for another attempt? */
+function offerRetryReady(i: Invitation, now: Date, cfg: EngineConfig): boolean {
+  if (i.delivery_attempts === 0) return true;
+  const last = [...i.events].reverse().find((e) => e.type === "offer_failed");
+  return !last || Date.parse(last.at) + cfg.offerRetryDelayMs <= now.getTime();
+}
+
+/** Offer emails still to be sent (new run, or an earlier delivery failed). Pass `now` to space out retries. */
+export function offerActions(run: Run, cfg: EngineConfig, now?: Date): Action[] {
   return run.invitations
-    .filter((i) => i.status === "PENDING_SEND" && i.delivery_attempts < cfg.maxDeliveryAttempts && !run.opted_out_emails.includes(normEmail(i.creator.email)))
+    .filter(
+      (i) =>
+        i.status === "PENDING_SEND" &&
+        i.delivery_attempts < cfg.maxDeliveryAttempts &&
+        !run.opted_out_emails.includes(normEmail(i.creator.email)) &&
+        (now === undefined || offerRetryReady(i, now, cfg)),
+    )
     .map((i) => ({ type: "email_creator", invite_id: i.invite_id, kind: "invitation", fee: i.offered_fee }) as Action);
 }
 
@@ -351,7 +364,7 @@ export function markOfferFailed(run: Run, inviteId: string, error: string, now: 
 export function hasDueWork(run: Run, now: Date, cfg: EngineConfig): boolean {
   if (run.complete && run.pending_replies.length === 0) return false;
   if (dueReplies(run, now).length > 0) return true;
-  if (offerActions(run, cfg).length > 0) return true;
+  if (offerActions(run, cfg, now).length > 0) return true;
   const t = now.getTime();
   const pendingFor = new Set(run.pending_replies.map((p) => p.invite_id));
   for (const i of run.invitations) {

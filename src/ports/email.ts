@@ -78,7 +78,7 @@ export abstract class BaseEmailPort implements EmailPort {
 export class OutboxEmailPort extends BaseEmailPort {
   readonly mode = "outbox" as const;
   protected readonly messageIdDomain = "outbox.local";
-  protected async deliver(): Promise<void> {
+  protected async deliver(_email: OutgoingEmail, _messageId: string): Promise<void> {
     /* nothing to deliver: the record is the email */
   }
 }

@@ -27,6 +27,7 @@ export interface AppConfig {
     imapHost: string;
     imapPort: number;
     pollInbox: boolean;
+    pollThrottleMs: number; // minimum gap between mailbox polls triggered by reads
   };
   engine: EngineConfig;
   brand: Brand;
@@ -78,6 +79,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
       imapHost: clean(env.IMAP_HOST) ?? "imap.gmail.com",
       imapPort: Number(clean(env.IMAP_PORT)) || 993,
       pollInbox: live && clean(env.INBOUND_POLL)?.toLowerCase() !== "off",
+      pollThrottleMs: Number.isFinite(Number(clean(env.INBOUND_POLL_THROTTLE_MS))) && clean(env.INBOUND_POLL_THROTTLE_MS) !== null ? Number(clean(env.INBOUND_POLL_THROTTLE_MS)) : 8000,
     },
     engine: {
       ...DEFAULT_ENGINE_CONFIG,

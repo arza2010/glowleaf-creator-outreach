@@ -41,3 +41,14 @@ The owner said the grading script uploads rosters containing **real email addres
 - Draft timeout is 8 s with no retry; any failure falls back to the template.
 - **Not verified here:** the real OpenRouter call. No key is available in this environment, so `npm run eval` has not been run against the live model, and the response-format behaviour of `anthropic/claude-sonnet-5.5` on OpenRouter is untested. Adapter behaviour is tested against a scripted `fetch`. The owner must run `npm run eval` once the key is in `.env.local`.
 - Likewise the SMTP and IMAP adapters are written against the libraries' documented APIs but have not been run against a real mailbox.
+
+## Phase 4: services and API (done)
+- `services/runs.ts` uses a two-phase step for every mutation: (1) outside the lock, run the pure engine step once to learn which emails are needed, classify replies, and ask the AI for drafts; (2) inside the per-run lock, re-read the run, run the same step again on fresh state, send, and save once. AI work is never done while holding the lock, and a stale AI result cannot be applied to changed state (a draft is only used if it matches the recomputed action and passes the guard).
+- Replies to closed invitations and empty replies skip the AI (late replies are logged, nothing else happens).
+- Lazy ticks: `GET /api/runs/:id` ticks that run; `GET /api/runs` and upload tick up to 30 active runs; a reply ticks its own run first (so a reply that arrives after the final wait is a late reply). Each of these also polls the mailbox, throttled to once per 8 s per instance (`INBOUND_POLL_THROTTLE_MS`). Explicit `POST /api/tick` always polls.
+- Added routes beyond the spec: `GET /api/outbox` (global mail log, so rejection notices, which belong to no run, are visible) and `POST /api/inbound-email` (promoted from stretch: now required).
+- Status codes: files supplied but invalid -> 422 (even zero bytes / not Excel, as fixtures require); no file part or a clearly wrong declared type (JSON, text, CSV, PDF) -> 400; > 5 MB -> 413; reply > 1 MB -> 413; busy run lock -> 503 `BUSY`; crash -> 500 `INTERNAL`, never HTML.
+- Upload response adds `email_mode`, `manager_notified` (on rejection) and `delivery_errors` (if offers could not be delivered; those invitations stay `PENDING_SEND`).
+- Failed first offers are retried on tick, spaced 60 s apart (`offerRetryDelayMs`) so that reading a page cannot burn the attempts; after 3 failures: `ESCALATED` with `delivery_failed`.
+- Found and fixed while testing: Message-ID indexing and the global mail log were designed but not wired into the send path; the exact `In-Reply-To` routing now works (tests cover two runs with the same invite IDs).
+- Real-time race noted, accepted: a reply that arrives after a reminder was already due can be preceded by that reminder (the lazy tick runs first). At most one reminder is ever sent.

@@ -215,6 +215,7 @@ export interface EngineConfig {
   maxClassifyAttempts: number; // total tries (first + retries) before escalating
   classifyRetryDelayMs: number;
   maxDeliveryAttempts: number;
+  offerRetryDelayMs: number; // wait between attempts to deliver a first offer that failed
 }
 
 export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
@@ -223,4 +224,5 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
   maxClassifyAttempts: 3,
   classifyRetryDelayMs: 20_000,
   maxDeliveryAttempts: 3,
+  offerRetryDelayMs: 60_000,
 };

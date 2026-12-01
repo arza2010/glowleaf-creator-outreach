@@ -23,6 +23,10 @@ describe("loadConfig", () => {
     expect(c.email.mode).toBe("outbox");
     expect(c.email.requested).toBe("live");
   });
+  it("the lazy mailbox poll is throttled by default", () => {
+    expect(loadConfig({}).email.pollThrottleMs).toBe(8000);
+    expect(loadConfig({ INBOUND_POLL_THROTTLE_MS: "0" }).email.pollThrottleMs).toBe(0);
+  });
   it("timers are configurable in minutes; nonsense falls back to the default", () => {
     expect(loadConfig({ REMINDER_AFTER_MIN: "2", FINAL_WAIT_AFTER_REMINDER_MIN: "3" }).engine).toMatchObject({ reminderAfterMs: 120_000, finalWaitAfterReminderMs: 180_000 });
     expect(loadConfig({ REMINDER_AFTER_MIN: "abc" }).engine.reminderAfterMs).toBe(30 * 60_000);
