@@ -124,3 +124,31 @@ export function nextStep(inv: Invitation, hasPending: boolean): string {
       return inv.opted_out ? "The creator opted out. They will never be emailed again." : "No reply after the reminder. Closed; it is listed in the manager summary.";
   }
 }
+
+export interface RunActivity {
+  emails_to_creators: number;
+  replies_received: number;
+  counter_offers: number;
+  negotiating_now: number;
+  clarifications: number;
+  reminders: number;
+  escalations: number;
+  waiting_for_ai: number;
+}
+
+const NOT_TO_CREATORS: ReadonlySet<EmailKind> = new Set<EmailKind>(["summary", "escalation", "rejection_notice"]);
+
+/** The numbers a manager asks for first: how much went out, how much came back, how many are negotiating. */
+export function runActivity(run: Run): RunActivity {
+  const sent = run.outbox.filter((e) => e.error === null);
+  return {
+    emails_to_creators: sent.filter((e) => !NOT_TO_CREATORS.has(e.kind)).length,
+    replies_received: run.invitations.reduce((n, i) => n + i.events.filter((e) => e.type === "reply").length, 0) + run.pending_replies.length,
+    counter_offers: sent.filter((e) => e.kind === "counter_at_max").length,
+    negotiating_now: run.invitations.filter((i) => i.counter_sent === 1 && (i.status === "AWAITING_REPLY" || i.status === "PENDING_SEND")).length,
+    clarifications: sent.filter((e) => e.kind === "clarification").length,
+    reminders: sent.filter((e) => e.kind === "reminder").length,
+    escalations: sent.filter((e) => e.kind === "escalation").length,
+    waiting_for_ai: run.pending_replies.length,
+  };
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decide } from "@/core/engine";
-import { buildThread, lastCreatorReply, nextStep } from "@/core/thread";
+import { buildThread, lastCreatorReply, nextStep, runActivity } from "@/core/thread";
 import type { OutboxEmail, Run } from "@/core/types";
 import { NOW, at, cls, makeRun } from "../helpers/builders";
 
@@ -79,5 +79,31 @@ describe("lastCreatorReply and nextStep", () => {
     expect(nextStep({ ...base, status: "NO_RESPONSE", opted_out: true }, false)).toMatch(/never be emailed again/);
     expect(nextStep({ ...base, status: "NO_RESPONSE" }, false)).toMatch(/Closed/);
     expect(nextStep({ ...base, status: "PENDING_SEND" }, false)).toMatch(/not gone out/);
+  });
+});
+
+describe("runActivity", () => {
+  it("counts emails to creators, replies, counter-offers and manager emails separately", () => {
+    const run = runWith("Could you do 12000?", { decision: "propose_fee", fee_amount: 12000 });
+    run.outbox = [
+      mail({ id: "a", kind: "invitation" }),
+      mail({ id: "b", kind: "counter_at_max" }),
+      mail({ id: "c", kind: "reminder" }),
+      mail({ id: "d", kind: "clarification" }),
+      mail({ id: "e", kind: "escalation", to: "manager@example.com" }),
+      mail({ id: "f", invite_id: null, kind: "summary", to: "manager@example.com" }),
+      mail({ id: "g", kind: "invitation", error: "smtp down" }),
+    ];
+    run.pending_replies.push({ id: "p", invite_id: "INV-001", body: "ok", received_at: NOW.toISOString(), attempts: 1, next_attempt_at: NOW.toISOString(), last_error: null });
+    const a = runActivity(run);
+    expect(a).toMatchObject({ emails_to_creators: 4, counter_offers: 1, reminders: 1, clarifications: 1, escalations: 1, waiting_for_ai: 1 });
+    expect(a.replies_received).toBe(2); // one stored reply plus one waiting for the AI
+  });
+
+  it("counts an open invitation that has been countered as negotiating", () => {
+    const run = makeRun(2);
+    run.invitations[0] = { ...run.invitations[0], counter_sent: 1 };
+    run.invitations[1] = { ...run.invitations[1], counter_sent: 1, status: "CONFIRMED" };
+    expect(runActivity(run).negotiating_now).toBe(1);
   });
 });

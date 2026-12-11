@@ -6,7 +6,7 @@ import { AutoRefresh, TestControls } from "@/components/RunControls";
 import Ring from "@/components/Ring";
 import { getServices } from "@/lib/container";
 import { formatMoney } from "@/core/money";
-import { lastCreatorReply } from "@/core/thread";
+import { lastCreatorReply, runActivity } from "@/core/thread";
 import { isTerminal, type Invitation, type Run } from "@/core/types";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +66,17 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
     ...run.invitations.flatMap((i) => i.events.map((e) => ({ at: e.at, who: i.invite_id, type: e.type, text: `${e.type}${e.detail ? `: ${e.detail}` : ""}` }))),
   ].sort((a, b) => a.at.localeCompare(b.at));
 
+  const act = runActivity(run);
+  const activity = [
+    { k: "Emails sent to creators", n: act.emails_to_creators, c: "#00f0ff" },
+    { k: "Replies received", n: act.replies_received, c: "#ff2bd6" },
+    { k: "Counter-offers sent", n: act.counter_offers, c: "#8b5cf6" },
+    { k: "Negotiating now", n: act.negotiating_now, c: "#ffb800" },
+    { k: "Clarifications asked", n: act.clarifications, c: "#8b5cf6" },
+    { k: "Reminders sent", n: act.reminders, c: "#8b5cf6" },
+    { k: "Sent to the manager", n: act.escalations, c: "#ffb800" },
+  ];
+
   const tiles = [
     { k: "Confirmed", n: count(["CONFIRMED"]), c: "#b6ff3b" },
     { k: "In flight", n: count(["PENDING_SEND", "AWAITING_REPLY"]), c: "#00f0ff" },
@@ -102,6 +113,18 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
           </div>
         </div>
       </div>
+
+      <h2>Activity</h2>
+      <p className="muted small" style={{ marginTop: -4 }}>What has gone out and what has come back for this roster. It updates by itself while the run is open.</p>
+      <div className="stats act">
+        {activity.map((t) => (
+          <div className="stat" key={t.k} style={{ ["--c" as string]: t.c }}>
+            <div className="n"><CountUp value={t.n} /></div>
+            <div className="k">{t.k}</div>
+          </div>
+        ))}
+      </div>
+      {act.waiting_for_ai > 0 && <p className="small" style={{ color: "var(--amber)" }}>{act.waiting_for_ai} repl{act.waiting_for_ai === 1 ? "y is" : "ies are"} waiting for the AI to read. They are never treated as a no.</p>}
 
       {run.warnings.length > 0 && (
         <div className="alert warn">

@@ -282,3 +282,5 @@ a.cr:hover { text-shadow: none; }
 .bubble.ok { border-color: rgba(182, 255, 59, 0.6); } .bubble.ok .tag2 { color: var(--lime); }
 .bubble.warn { border-color: rgba(255, 184, 0, 0.6); } .bubble.warn .tag2 { color: var(--amber); }
 .bubble.bad { border-color: rgba(255, 59, 107, 0.6); } .bubble.bad .tag2 { color: var(--red); }
+.stats.act { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top: 8px; }
+.stats.act .n { font-size: 1.6rem; }

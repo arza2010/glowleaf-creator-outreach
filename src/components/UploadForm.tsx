@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
 interface Problem {
@@ -22,6 +23,7 @@ export default function UploadForm() {
   const [fileName, setFileName] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const router = useRouter();
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -39,6 +41,7 @@ export default function UploadForm() {
       const data = await res.json().catch(() => null);
       if (res.ok && data?.status === "started") {
         setOutcome({ kind: "started", run_id: data.run_id, invitations: data.invitations, emails_sent: data.emails_sent, warnings: data.warnings ?? [], delivery_errors: data.delivery_errors });
+        setTimeout(() => router.push(`/runs/${data.run_id}`), 1200); // send the manager straight to the run to watch it
       } else if (data?.errors) {
         setOutcome({ kind: "rejected", errors: data.errors, warnings: data.warnings ?? [], notified: data.manager_notified ?? [] });
       } else {
@@ -90,7 +93,7 @@ export default function UploadForm() {
 
       {outcome?.kind === "started" && (
         <div className="alert good" role="status">
-          <strong>Outreach started:</strong> {outcome.emails_sent} of {outcome.invitations} offers sent. <Link href={`/runs/${outcome.run_id}`}>Open the manager dashboard for this run &rarr;</Link>
+          <strong>Outreach started:</strong> {outcome.emails_sent} of {outcome.invitations} offers sent. Taking you to the run now&hellip; <Link href={`/runs/${outcome.run_id}`}>Open it now &rarr;</Link>
           {outcome.warnings.length > 0 && <ul className="errors">{outcome.warnings.map((w, i) => <li key={i}>Warning: {w.message}</li>)}</ul>}
           {outcome.delivery_errors && outcome.delivery_errors.length > 0 && (
             <ul className="errors">{outcome.delivery_errors.slice(0, 5).map((d, i) => <li key={i}>Could not deliver to {d.to}: {d.error}. It will be retried.</li>)}</ul>
