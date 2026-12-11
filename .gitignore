@@ -21,3 +21,5 @@ out/
 docs/source/*.pdf
 .env*
 .demo/
+
+.e2e-shots/
