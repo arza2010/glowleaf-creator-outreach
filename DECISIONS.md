@@ -146,3 +146,6 @@ Feedback: it was not evident how a creator gets feedback or how a manager follow
 
 ## Upload file type: trust the bytes, not the name
 CSV, TSV, JSON, PDF and similar are rejected (400/422 JSON `NOT_AN_EXCEL_FILE`, nothing sent). The brief is Excel only, so CSV is deliberately not supported. The check used to go by file name and content type, which also turned away a genuine .xlsx called `roster.csv` or sent as `text/csv`. It now looks at the first bytes (`src/core/filetype.ts`): a ZIP/xlsx container is always opened; anything else with a bad name or type is rejected up front; a non-workbook called `.xlsx` is rejected when it cannot be read.
+
+## CSV rosters (owner instruction, assumption A22)
+Excel stays the documented format (the brief says so). A CSV is accepted as an extra: one flat table, one row per invitation, creator details repeated on each row (`src/core/roster-csv.ts`). It is turned into the same two row sets an Excel file gives and then goes through the same validator, so no rule is duplicated. A creator whose details differ between rows is reported (`DUPLICATE_CREATOR_ID`), never guessed. Error messages say "CSV row N" instead of naming sheets. Text that is not roster-shaped (JSON, PDF, a CSV with no known column name) is still `NOT_AN_EXCEL_FILE`.

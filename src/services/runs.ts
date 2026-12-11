@@ -30,7 +30,7 @@ import {
   tickRun,
 } from "@/core/engine";
 import { extractInviteTags, stripQuotedReply } from "@/core/inbound";
-import { parseRoster } from "@/core/roster";
+import { describeForCsv, parseUpload } from "@/core/roster-csv";
 import { formatEscalation, formatRejectionNotice, formatSummary, SUMMARY_SUBJECT } from "@/core/summary";
 import { assembleEmail, draftFacts, type EmailFacts } from "@/core/templates";
 import { canonicalEmail, truncate } from "@/core/text";
@@ -332,8 +332,9 @@ export function createServices(deps: Deps) {
 
   async function uploadInner(bytes: Uint8Array): Promise<ApiResult> {
     const now = await clock.now();
-    const raw = await parseRoster(bytes);
-    const v = validateRoster(raw, todayOf(now));
+    const raw = await parseUpload(bytes);
+    const checked = validateRoster(raw, todayOf(now));
+    const v = raw.source === "csv" ? { ...checked, errors: describeForCsv(checked.errors), warnings: describeForCsv(checked.warnings) } : checked;
 
     if (v.errors.length > 0) {
       const notified = await notifyManagersOfRejection(v.manager_emails, v.errors, v.warnings, now);

@@ -95,10 +95,16 @@ const overflow = (page: Page) => page.evaluate(() => document.documentElement.sc
     await page.screenshot({ path: path.join(shots, "1-home.png") });
 
     section("Bad files (nothing may be sent)");
-    await upload(page, { name: "roster.csv", mimeType: "text/csv", buffer: Buffer.from("creator_id,name,email\nC1,Riya,riya@example.com\n") });
+    await upload(page, { name: "roster.json", mimeType: "application/json", buffer: Buffer.from('{"creators":[]}') });
     await page.locator(".alert.bad").first().waitFor();
-    check("a CSV is turned away with a clear message", /excel|\.xlsx/i.test(await page.locator(".alert.bad").first().innerText()));
+    check("a file that is not a roster (JSON) is turned away with a clear message", /roster|excel|\.xlsx|csv/i.test(await page.locator(".alert.bad").first().innerText()));
     check("and the page stays on the upload form", new URL(page.url()).pathname === "/");
+
+    // A CSV with columns missing is read as a CSV and rejected with every problem; nobody is emailed (no manager column).
+    await upload(page, { name: "roster.csv", mimeType: "text/csv", buffer: Buffer.from("invite_id,creator_id,name,email\nINV-001,C1,Riya,riya@example.com\n") });
+    await page.locator(".alert.bad").first().waitFor();
+    const csvAlert = await page.locator(".alert.bad").first().innerText();
+    check("a CSV with missing columns is rejected, in CSV words, nothing sent", /nothing was sent/i.test(csvAlert) && /CSV/.test(csvAlert) && !/sheet/i.test(csvAlert), csvAlert.slice(0, 160));
 
     const badFile = await workbook({ breakIt: true });
     await upload(page, badFile);
@@ -142,8 +148,13 @@ const overflow = (page: Page) => page.evaluate(() => document.documentElement.sc
       await page.waitForFunction(() => /INV-001 \| CONFIRMED \| 10000/.test(document.body.innerText), undefined, { timeout: 90_000 });
       check("the final summary line appears: INV-001 | CONFIRMED | 10000", true);
       check("the summary subject is shown exactly", (await page.locator(".summary-card").innerText()).includes("Creator outreach summary"));
-      check("Activity: 1 reply received", (await tile("Replies received")) === 1);
-      check("Activity: 2 emails sent to creators (offer + confirmation)", (await tile("Emails sent to creators")) === 2);
+      // The numbers count up when the page refreshes, so wait for the settled value instead of reading mid-animation.
+      const settles = (label: string, n: number) =>
+        page
+          .waitForFunction(([l, v]) => [...document.querySelectorAll(".stat")].some((el) => new RegExp(`^\\s*${v}\\s*${l}`, "i").test((el as HTMLElement).innerText)), [label, n] as const, { timeout: 20_000 })
+          .then(() => true, () => false);
+      check("Activity: 1 reply received", await settles("Replies received", 1));
+      check("Activity: 2 emails sent to creators (offer + confirmation)", await settles("Emails sent to creators", 2));
       check("the run is marked complete", await page.getByText("complete", { exact: true }).first().isVisible());
       await page.screenshot({ path: path.join(shots, "4-run-complete.png"), fullPage: true });
     }

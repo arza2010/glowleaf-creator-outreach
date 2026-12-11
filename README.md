@@ -1,6 +1,6 @@
 # Glowleaf creator outreach
 
-A brand manager uploads an Excel roster. The app emails each invited creator an offer, reads their email replies with an AI classifier, agrees fees up to each creator's approved maximum (never beyond), asks for clarification once, sends one reminder, honours opt-outs, passes anything the brief does not cover (exclusivity, ad reuse, other asks) to the manager, and finally emails the manager **one** summary with one line per invitation (`INV-001 | CONFIRMED | 12000`). Bad files are rejected with a full list of problems and **nothing** is sent to creators.
+A brand manager uploads an Excel roster (a CSV with one row per invitation also works). The app emails each invited creator an offer, reads their email replies with an AI classifier, agrees fees up to each creator's approved maximum (never beyond), asks for clarification once, sends one reminder, honours opt-outs, passes anything the brief does not cover (exclusivity, ad reuse, other asks) to the manager, and finally emails the manager **one** summary with one line per invitation (`INV-001 | CONFIRMED | 12000`). Bad files are rejected with a full list of problems and **nothing** is sent to creators.
 
 Built for the MESA Term 2 AI mid-term. The behaviour is specified in [docs/02-spec.md](docs/02-spec.md); every decision the brief left open is in [docs/09-assumptions-and-open-questions.md](docs/09-assumptions-and-open-questions.md) and the build log is [DECISIONS.md](DECISIONS.md).
 

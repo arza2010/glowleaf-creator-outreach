@@ -29,7 +29,7 @@ export default function UploadForm() {
     e.preventDefault();
     const file = input.current?.files?.[0];
     if (!file) {
-      setOutcome({ kind: "error", message: "Choose the roster .xlsx file first." });
+      setOutcome({ kind: "error", message: "Choose the roster .xlsx or .csv file first." });
       return;
     }
     setBusy(true);
@@ -80,13 +80,13 @@ export default function UploadForm() {
             <path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" />
           </svg>
           <div className="big">{fileName ? <span className="file">{fileName}</span> : "Drop the roster here, or click to choose"}</div>
-          <div className="muted small">.xlsx with the sheets Creators and Invitations</div>
-          <input ref={input} id="file" name="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Roster file" onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)} />
+          <div className="muted small">.xlsx with the sheets Creators and Invitations, or a .csv with one row per invitation</div>
+          <input ref={input} id="file" name="file" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" aria-label="Roster file" onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)} />
         </label>
         <div className="row">
           <button type="submit" disabled={busy}>{busy ? "Launching..." : "Upload and start outreach"}</button>
           <span className="muted small">
-            Not sure of the format? <a href="/Glowleaf_Input_Template.xlsx">Download the template</a>.
+            Not sure of the format? Download the <a href="/Glowleaf_Input_Template.xlsx">Excel template</a> or the <a href="/Glowleaf_Input_Template.csv">CSV template</a>.
           </span>
         </div>
       </form>

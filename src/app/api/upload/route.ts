@@ -1,5 +1,6 @@
 import { getServices } from "@/lib/container";
 import { isZipContainer } from "@/core/filetype";
+import { looksLikeCsv } from "@/core/roster-csv";
 import { api, errorJson, preflight, sendResult, methodsExcept } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
@@ -10,12 +11,14 @@ const FIELD_NAMES = ["file", "roster", "upload"];
 const BAD_EXT = /\.(csv|tsv|txt|pdf|json|png|jpe?g|gif|html?|xml|md)$/i;
 const BAD_TYPE = /^(text\/|image\/|audio\/|video\/|application\/(json|pdf|xml|x-www-form-urlencoded))/i;
 
+const isRoster = (bytes: Uint8Array) => isZipContainer(bytes) || looksLikeCsv(bytes);
+
 const wrongType = (name: string, type: string) =>
-  errorJson(400, "NOT_AN_EXCEL_FILE", `That is not an Excel .xlsx file (${name || type || "unknown type"}). Upload the roster as an .xlsx workbook, see the template.`, {
+  errorJson(400, "NOT_AN_EXCEL_FILE", `That is not a roster file (${name || type || "unknown type"}). Upload the roster as an .xlsx workbook (or a .csv), see the template.`, {
     status: "rejected",
     run_id: null,
     emails_sent: 0,
-    errors: [{ code: "NOT_AN_EXCEL_FILE", sheet: null, row: null, field: null, message: "The upload was not an Excel .xlsx file. Upload the roster as an .xlsx workbook (see the template)." }],
+    errors: [{ code: "NOT_AN_EXCEL_FILE", sheet: null, row: null, field: null, message: "The upload was not an Excel .xlsx file or a CSV roster. Upload the roster as an .xlsx workbook, or a .csv with a header row (see the templates)." }],
     warnings: [],
   });
 
@@ -24,7 +27,7 @@ const noFile = () =>
     status: "rejected",
     run_id: null,
     emails_sent: 0,
-    errors: [{ code: "NO_FILE", sheet: null, row: null, field: null, message: "No file was uploaded. Choose the roster .xlsx file and upload it again." }],
+    errors: [{ code: "NO_FILE", sheet: null, row: null, field: null, message: "No file was uploaded. Choose the roster .xlsx or .csv file and upload it again." }],
     warnings: [],
   });
 
@@ -53,11 +56,11 @@ export const POST = api(async (req: Request) => {
     if (!file) for (const [, v] of form.entries()) if (typeof v !== "string") { file = v; break; } // any file field is fine
     if (!file) return noFile();
     bytes = new Uint8Array(await file.arrayBuffer());
-    // The bytes decide, not the name: only turn a file away by name or type when it is not a ZIP/xlsx container.
-    if (!isZipContainer(bytes) && (BAD_TYPE.test(file.type) || BAD_EXT.test(file.name))) return wrongType(file.name, file.type);
+    // The bytes decide, not the name: only turn a file away by name or type when it is neither an xlsx (ZIP) nor a roster-shaped CSV.
+    if (!isRoster(bytes) && (BAD_TYPE.test(file.type) || BAD_EXT.test(file.name))) return wrongType(file.name, file.type);
   } else {
     bytes = new Uint8Array(await req.arrayBuffer());
-    if (!isZipContainer(bytes) && /^(application\/json|text\/|application\/x-www-form-urlencoded|application\/xml|application\/pdf|image\/)/.test(ct)) return wrongType("", ct);
+    if (!isRoster(bytes) && /^(application\/json|text\/|application\/x-www-form-urlencoded|application\/xml|application\/pdf|image\/)/.test(ct)) return wrongType("", ct);
     if (bytes.byteLength === 0 && ct === "") return noFile();
   }
   return sendResult(await getServices().upload(bytes, { idempotencyKey: key }));

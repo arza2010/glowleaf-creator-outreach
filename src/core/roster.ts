@@ -32,6 +32,8 @@ export interface RawRoster {
   invitations: RawSheet | null;
   /** File-level problems found while reading (empty, not Excel, too big, too many rows). */
   fatal: Problem[];
+  /** Set when the roster came from a CSV (assumption A22), so messages say "CSV row 3" instead of naming sheets. */
+  source?: "csv";
 }
 
 /** "  Creator ID " -> "creator_id" */
@@ -128,7 +130,7 @@ function readSheet(ws: ExcelJS.Worksheet, rowLimit: number): { sheet: RawSheet; 
 export async function parseRoster(bytes: Uint8Array): Promise<RawRoster> {
   const empty: RawRoster = { creators: null, invitations: null, fatal: [] };
   if (bytes.byteLength === 0) {
-    return { ...empty, fatal: [fatal("EMPTY_FILE", "The uploaded file is empty (0 bytes). Please upload the roster .xlsx file.")] };
+    return { ...empty, fatal: [fatal("EMPTY_FILE", "The uploaded file is empty (0 bytes). Please upload the roster as an .xlsx or .csv file.")] };
   }
   if (bytes.byteLength > MAX_FILE_BYTES) {
     return {
@@ -138,7 +140,7 @@ export async function parseRoster(bytes: Uint8Array): Promise<RawRoster> {
   }
   const notExcel = fatal(
     "NOT_AN_EXCEL_FILE",
-    "This file could not be opened as an Excel .xlsx workbook. Save the roster as .xlsx (see the template) and upload it again.",
+    "This file could not be opened as an Excel .xlsx workbook or read as a CSV roster. Save the roster as .xlsx (see the template) or as a .csv with a header row, and upload it again.",
   );
   const unzipped = declaredUnzippedSize(bytes);
   if (unzipped === null) return { ...empty, fatal: [notExcel] };

@@ -25,7 +25,7 @@ export default function Docs() {
 {"ok":true,"version":"abc1234","store":"redis","email_mode":"live","inbound":"imap","llm":"configured","test_controls":true}`}</Code>
 
       <h2>POST /api/upload</h2>
-      <p>Multipart (field <code>file</code>, also <code>roster</code> or <code>upload</code>) or a raw body with an Excel or <code>application/octet-stream</code> content type. Add <code>Idempotency-Key</code> to make a retry return the same run.</p>
+      <p>Multipart (field <code>file</code>, also <code>roster</code> or <code>upload</code>) or a raw body with an Excel or <code>application/octet-stream</code> content type. The roster is an Excel <code>.xlsx</code> (two sheets, Creators and Invitations). A <code>.csv</code> with one row per invitation is also accepted (<code>/Glowleaf_Input_Template.csv</code>). Add <code>Idempotency-Key</code> to make a retry return the same run.</p>
       <Code>{`curl -F "file=@Glowleaf_Input_Template.xlsx" $BASE/api/upload
 curl -H "Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" --data-binary @Glowleaf_Input_Template.xlsx $BASE/api/upload`}</Code>
       <p>Valid file: <code>200</code></p>

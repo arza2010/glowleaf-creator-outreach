@@ -49,6 +49,8 @@ The exact strings from the brief win over the general rule. Tests must assert th
 
 Format is fixed by `docs/source/Glowleaf_Input_Template.xlsx`.
 
+**CSV (extra, assumption A22).** A `.csv` roster is also accepted: one flat table, one row per invitation, header row `invite_id,creator_id,name,email,niche,standard_fee,max_fee,campaign,deliverables,post_deadline,manager_email` (see `public/Glowleaf_Input_Template.csv`). It is converted to the same rows as the two Excel sheets and then validated by the same rules, so errors, row numbers (CSV line numbers, header = 1) and the "send nothing if anything is wrong" rule are identical.
+
 | Sheet | Columns |
 |---|---|
 | `Creators` | `creator_id, name, email, niche, standard_fee, max_fee` |

@@ -1,5 +1,5 @@
-// Front-end end-to-end test with a MULTI-creator Excel roster, uploaded through the page in real Chrome.
-//   npm run e2e:roster -- https://your-app.vercel.app .demo/glowleaf-demo-12.xlsx
+// Front-end end-to-end test with a MULTI-creator roster (.xlsx or .csv), uploaded through the page in real Chrome.
+//   npm run e2e:roster -- https://your-app.vercel.app .demo/glowleaf-demo-12.xlsx   (or a .csv)
 //
 // Use a roster whose creator addresses are +aliases of an inbox you own (npm run demo:roster -- you@gmail.com),
 // so a live-mail app delivers and never bounces. It does not move the shared clock.
@@ -35,6 +35,11 @@ function check(name: string, ok: boolean, detail = "") {
 const section = (t: string) => console.log(`\n${t}`);
 
 async function inviteIds(): Promise<string[]> {
+  if (/\.csv$/i.test(file)) {
+    const lines = fs.readFileSync(file, "utf8").replace(/^\ufeff/, "").split(/\r?\n/).filter((l) => l.trim() !== "");
+    const col = lines[0].split(",").map((h) => h.trim().toLowerCase()).indexOf("invite_id");
+    return lines.slice(1).map((l) => l.split(",")[col].trim());
+  }
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.readFile(file);
   const ws = wb.worksheets.find((w) => w.name.trim().toLowerCase() === "invitations")!;
