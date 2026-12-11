@@ -39,6 +39,13 @@ export default async function Home() {
 
       <UploadForm />
 
+      <h2>How it works</h2>
+      <div className="steps">
+        <div className="card"><span className="n">1</span><h3>Manager uploads a roster</h3><p className="small muted">An Excel file with creators and invitations. A bad file is rejected with every problem listed and nothing is sent.</p></div>
+        <div className="card"><span className="n">2</span><h3>Creators get an email</h3><p className="small muted">Each one gets an offer by email and replies in their own inbox. The app reads the replies and answers: confirm, counter, or ask once for clarity.</p></div>
+        <div className="card"><span className="n">3</span><h3>Manager follows along</h3><p className="small muted">Open a run to see every creator and click one to read the conversation. Unusual asks reach the manager by email. One summary is sent when all are done.</p></div>
+      </div>
+
       <h2>Recent runs</h2>
       {runs.length === 0 ? (
         <div className="card"><p className="muted" style={{ margin: 0 }}>No runs yet. Drop a roster above to launch the first one.</p></div>

@@ -6,6 +6,7 @@ import { AutoRefresh, TestControls } from "@/components/RunControls";
 import Ring from "@/components/Ring";
 import { getServices } from "@/lib/container";
 import { formatMoney } from "@/core/money";
+import { lastCreatorReply } from "@/core/thread";
 import { isTerminal, type Invitation, type Run } from "@/core/types";
 
 export const dynamic = "force-dynamic";
@@ -21,9 +22,10 @@ const COLUMNS: { title: string; color: string; statuses: string[] }[] = [
   { title: "No response", color: "#8b5cf6", statuses: ["NO_RESPONSE"] },
 ];
 
-function CreatorCard({ inv, color, currency, index, pending }: { inv: Invitation; color: string; currency: string; index: number; pending: boolean }) {
+function CreatorCard({ inv, runId, color, currency, index, pending }: { inv: Invitation; runId: string; color: string; currency: string; index: number; pending: boolean }) {
+  const said = lastCreatorReply(inv);
   return (
-    <div className="cr" id={`card-${inv.invite_id}`} style={{ ["--c" as string]: color, animationDelay: `${index * 50}ms` }}>
+    <Link href={`/runs/${runId}/${inv.invite_id}`} className="cr" id={`card-${inv.invite_id}`} style={{ ["--c" as string]: color, animationDelay: `${index * 50}ms` }}>
       <div className="id">{inv.invite_id}</div>
       <div className="name">{inv.creator.name ?? "(no name)"}</div>
       <div className="mail">{inv.creator.email}</div>
@@ -38,7 +40,9 @@ function CreatorCard({ inv, color, currency, index, pending }: { inv: Invitation
       {inv.opted_out && <div className="note">opted out: never emailed again</div>}
       {inv.escalation_reason && <div className="note">needs the manager: {inv.escalation_reason}</div>}
       {pending && <div className="note">reply waiting for the AI to read it</div>}
-    </div>
+      {said && <div className="said">&ldquo;{said.length > 110 ? said.slice(0, 110) + "\u2026" : said}&rdquo;</div>}
+      <div className="open">Open conversation &rarr;</div>
+    </Link>
   );
 }
 
@@ -54,6 +58,7 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
   const count = (statuses: string[]) => run.invitations.filter((i) => statuses.includes(i.status)).length;
   const pendingFor = new Set(run.pending_replies.map((p) => p.invite_id));
   const summaries = run.outbox.filter((e) => e.kind === "summary" && e.error === null);
+  const escalated = run.invitations.filter((i) => i.status === "ESCALATED");
   const failedMail = run.outbox.filter((e) => e.error !== null).length;
 
   const timeline = [
@@ -105,6 +110,30 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
         </div>
       )}
 
+      <div className="who-grid">
+        <div className="card">
+          <h3>The creator sees</h3>
+          <p className="small muted" style={{ margin: 0 }}>Only emails: the invitation, a reminder, a counter-offer or a clarification if needed, and a confirmation once the deal is agreed. They never see this dashboard or the maximum fee.</p>
+        </div>
+        <div className="card">
+          <h3>The manager sees</h3>
+          <p className="small muted" style={{ margin: 0 }}>This dashboard, with a full conversation for every creator (click any card). By email: an <code>ESCALATION</code> email for anything unusual, and one <code>Creator outreach summary</code> when everyone is accounted for.</p>
+        </div>
+      </div>
+
+      {escalated.length > 0 && (
+        <div className="alert warn">
+          <b>Needs the manager ({escalated.length}).</b> The creator was not answered; these are waiting for a human decision.
+          <ul className="errors">
+            {escalated.map((i) => (
+              <li key={i.invite_id}>
+                <Link href={`/runs/${run.run_id}/${i.invite_id}`}>{i.invite_id} {i.creator.name ?? ""}</Link>: {i.escalation_reason ?? "needs a decision"}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {summaries.length > 0 && (
         <>
           <h2>Final summary</h2>
@@ -120,6 +149,7 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
       )}
 
       <h2>Pipeline</h2>
+      <p className="muted small" style={{ marginTop: -4 }}>Click a creator to read the whole conversation and see what happens next.</p>
       <div className="board">
         {COLUMNS.map((col) => {
           const items = run.invitations.filter((i) => col.statuses.includes(i.status));
@@ -130,7 +160,7 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
                 <span className="count">{items.length}</span>
               </header>
               {items.map((inv, idx) => (
-                <CreatorCard key={inv.invite_id} inv={inv} color={col.color} currency={currency} index={idx} pending={pendingFor.has(inv.invite_id)} />
+                <CreatorCard key={inv.invite_id} inv={inv} runId={run.run_id} color={col.color} currency={currency} index={idx} pending={pendingFor.has(inv.invite_id)} />
               ))}
             </div>
           );
