@@ -1,4 +1,5 @@
 import { getServices } from "@/lib/container";
+import { isZipContainer } from "@/core/filetype";
 import { api, errorJson, preflight, sendResult, methodsExcept } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
@@ -51,12 +52,12 @@ export const POST = api(async (req: Request) => {
     }
     if (!file) for (const [, v] of form.entries()) if (typeof v !== "string") { file = v; break; } // any file field is fine
     if (!file) return noFile();
-    if (BAD_TYPE.test(file.type) || BAD_EXT.test(file.name)) return wrongType(file.name, file.type);
     bytes = new Uint8Array(await file.arrayBuffer());
-  } else if (/^(application\/json|text\/|application\/x-www-form-urlencoded|application\/xml|application\/pdf|image\/)/.test(ct)) {
-    return wrongType("", ct);
+    // The bytes decide, not the name: only turn a file away by name or type when it is not a ZIP/xlsx container.
+    if (!isZipContainer(bytes) && (BAD_TYPE.test(file.type) || BAD_EXT.test(file.name))) return wrongType(file.name, file.type);
   } else {
     bytes = new Uint8Array(await req.arrayBuffer());
+    if (!isZipContainer(bytes) && /^(application\/json|text\/|application\/x-www-form-urlencoded|application\/xml|application\/pdf|image\/)/.test(ct)) return wrongType("", ct);
     if (bytes.byteLength === 0 && ct === "") return noFile();
   }
   return sendResult(await getServices().upload(bytes, { idempotencyKey: key }));

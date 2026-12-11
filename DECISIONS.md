@@ -143,3 +143,6 @@ Local app in live mode: Upstash Redis, `google/gemini-3.8-flash` via OpenRouter,
 
 ## Manager conversation view (UX fix)
 Feedback: it was not evident how a creator gets feedback or how a manager follows a conversation. The creator only ever gets email (by design); the manager had a pipeline but no per-creator thread. Added `src/core/thread.ts` (pure: merges the outbox emails and the invitation events into one oldest-first thread, plus a plain-English "what happens next"), a page `/runs/[runId]/[inviteId]`, clickable pipeline cards with the creator's latest reply, a "who sees what" panel and a "Needs the manager" list on the run page, and a "How it works" strip on the home page. No behaviour of the engine changed. Reply text shown is the stored event text (first 300 characters).
+
+## Upload file type: trust the bytes, not the name
+CSV, TSV, JSON, PDF and similar are rejected (400/422 JSON `NOT_AN_EXCEL_FILE`, nothing sent). The brief is Excel only, so CSV is deliberately not supported. The check used to go by file name and content type, which also turned away a genuine .xlsx called `roster.csv` or sent as `text/csv`. It now looks at the first bytes (`src/core/filetype.ts`): a ZIP/xlsx container is always opened; anything else with a bad name or type is rejected up front; a non-workbook called `.xlsx` is rejected when it cannot be read.
