@@ -37,6 +37,8 @@ export default async function Home() {
         </div>
       </section>
 
+      <p style={{ marginBottom: 0 }}><Link href="/runs" className="btn secondary">Open the manager dashboard &rarr;</Link></p>
+
       <UploadForm />
 
       <h2>How it works</h2>
@@ -46,7 +48,10 @@ export default async function Home() {
         <div className="card"><span className="n">3</span><h3>Manager follows along</h3><p className="small muted">Open a run to see every creator and click one to read the conversation. Unusual asks reach the manager by email. One summary is sent when all are done.</p></div>
       </div>
 
-      <h2>Recent runs</h2>
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+        <h2>Manager dashboard: recent runs</h2>
+        <Link href="/runs">See all runs &rarr;</Link>
+      </div>
       {runs.length === 0 ? (
         <div className="card"><p className="muted" style={{ margin: 0 }}>No runs yet. Drop a roster above to launch the first one.</p></div>
       ) : (

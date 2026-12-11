@@ -31,7 +31,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ r
     <>
       <AutoRefresh active={!isTerminal(inv.status) || pending} />
       <p className="small">
-        <Link href="/">All runs</Link> &rsaquo; <Link href={`/runs/${run.run_id}`}>{run.run_id}</Link> &rsaquo; {inv.invite_id}
+        <Link href="/runs">Dashboard</Link> &rsaquo; <Link href={`/runs/${run.run_id}`}>{run.run_id}</Link> &rsaquo; {inv.invite_id}
       </p>
       <p className="eyebrow">{"// conversation"}</p>
       <h1>

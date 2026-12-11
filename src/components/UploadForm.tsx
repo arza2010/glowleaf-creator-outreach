@@ -90,7 +90,7 @@ export default function UploadForm() {
 
       {outcome?.kind === "started" && (
         <div className="alert good" role="status">
-          <strong>Outreach started:</strong> {outcome.emails_sent} of {outcome.invitations} offers sent. <Link href={`/runs/${outcome.run_id}`}>Open the run &rarr;</Link>
+          <strong>Outreach started:</strong> {outcome.emails_sent} of {outcome.invitations} offers sent. <Link href={`/runs/${outcome.run_id}`}>Open the manager dashboard for this run &rarr;</Link>
           {outcome.warnings.length > 0 && <ul className="errors">{outcome.warnings.map((w, i) => <li key={i}>Warning: {w.message}</li>)}</ul>}
           {outcome.delivery_errors && outcome.delivery_errors.length > 0 && (
             <ul className="errors">{outcome.delivery_errors.slice(0, 5).map((d, i) => <li key={i}>Could not deliver to {d.to}: {d.error}. It will be retried.</li>)}</ul>

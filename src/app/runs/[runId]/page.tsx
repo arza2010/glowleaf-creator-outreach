@@ -79,7 +79,7 @@ export default async function RunPage({ params }: { params: Promise<{ runId: str
     <>
       <AutoRefresh active={!run.complete} />
       {run.complete && <Confetti />}
-      <p className="small"><Link href="/">&larr; All runs</Link></p>
+      <p className="small"><Link href="/runs">&larr; Dashboard</Link></p>
       <p className="eyebrow">{"// mission control"}</p>
       <h1>Run <span className="grad">{run.run_id}</span></h1>
       <div className="row" style={{ marginBottom: 18 }}>

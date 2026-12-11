@@ -39,7 +39,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </Link>
             <StatusPill />
             <nav>
-              <Link href="/">Launch</Link>
+              <Link href="/">Upload</Link>
+              <Link href="/runs">Dashboard</Link>
               <Link href="/docs">API docs</Link>
               {/* a plain link on purpose: this is an API endpoint, not a page */}
               {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
