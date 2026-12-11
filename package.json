@@ -15,6 +15,7 @@
     "eval": "tsx tests/eval/run-eval.ts",
     "smoke": "tsx scripts/smoke.ts",
     "e2e:ui": "tsx scripts/e2e-ui.ts",
+    "e2e:roster": "tsx scripts/e2e-roster.ts",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit && eslint src tests scripts",
     "check:llm": "tsx scripts/check-setup.ts llm",
